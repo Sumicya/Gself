@@ -147,14 +147,20 @@ if SEGMENTS >= 5:
     survivors = [(a, ws, seg) for a, ws, seg in survivors if a["id"] not in dup_ids]
 
 # 判据四：号源口径 —— 产物名末段总序号必须等于其来源运行的 run_number（版本口径已改为 CI 运行数）。
+# 判据四：号源口径。规范 §13（2026-11-28 起）把总序号从「＝run_number」改成
+# 「＝最新产物名里的总序号＋1，不读运行历史」，两者不再相等，所以不能像旧版那样要求相等，
+# 否则新口径产物一上传就被这里删掉（2026-11-26 的 124 就是这样丢的）。
+# 现在只查一条必要条件：总序号不得超过来源运行的 run_number。它保证产物名不会跑到未来，
+# 两条口径都满足这一条；真正的号源判据在 version.py，这里不重复裁决。
 quota, old_style = [], []
 for a, ws, seg in survivors:
     rn = run_by_id.get(a["workflow_run"]["id"], {}).get("run_number")
+    total = int(seg[-1]) if seg[-1].isdigit() else None
     print(f"五条判据扫描：{a['name']} id={a['id']} 来源运行 run_number={rn} 名字总序号={seg[-1]}")
-    if rn is not None and seg[-1].isdigit() and int(seg[-1]) == rn:
+    if rn is not None and total is not None and total <= rn:
         quota.append((a, ws))
     else:
-        old_style.append((a, ws, f"号源口径：名字总序号 {seg[-1]} ≠ 来源运行 run_number {rn}"))
+        old_style.append((a, ws, f"号源口径：名字总序号 {seg[-1]} 超过来源运行 run_number {rn}"))
 if quota:
     for a, ws, why in old_style:
         drop_a.append((a, ws, why))

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """算版本号并写进 GITHUB_ENV：五段 `yy.m.d.当日号.总序号`。
 
-**号源是产物内容，不是运行次数**（规范「16 号源」，2026-11-21 起）：
-同一份内容重跑算同一个当日号，换掉的只是末段的总序号（＝`GITHUB_RUN_NUMBER`，每次运行递增）；
-内容真变了才涨当日号。纯文档、纯 CI 的改动不进包，也就不会涨号。
+**号源是产物内容，不是运行次数**（规范「13 号源」，2026-11-28 起）：
+内容＝产物 SHA-256。与最新产物相同就重用该号，不同才涨当日号。
+纯文档、纯 `tools/`、纯 `.github/` 的改动不进包，产物哈希不变，也就不涨号。
 
-内容的判据是「进包路径」的树指纹：`app/`、`gradle/`、`build.gradle.kts`、`settings.gradle.kts`、
-`gradle.properties`、`gradlew` 这些路径下的 `mode + 路径 + blob SHA` 排序后取 sha256。
-README、`CHANGELOG.md`、`tools/`、`.github/` 不在其中——它们改了不出新包，也不该占新号。
+总序号取最新产物名里的总序号＋1，**不读运行历史**；没有产物就取 `run_number`。
 
-当日号＝本条内容在今日运行序列里第一次出现的位置（从 1 数）。今日没有更早的运行就是 1。
-历史提交的树用 GitHub API 取（CI 是浅克隆，取不到旧提交），当前提交用本地 `git ls-tree`。
+为什么分两段：版本号要作为 `versionName` 写进 APK，而 APK 的 SHA-256 包含它，
+所以「产物哈希」在构建前根本不存在，不能拿来判重。本脚本只负责**构建前**这一段：
+定候选号（复用最新产物的当日号，或今日新号）。构建后的复核见 `tools/verify_version.py`：
+产物哈希与已有产物相同就必须沿用同号，不同则写回当日号。
 
-取不到树就非 0 退出：宁可不出包，也不退回「按运行次数编号」那种自欺的算法。
+取不到运行历史就非 0 退出：宁可不出包，也不退回「按运行次数编号」那种自欺的算法。
 """
 import hashlib
 import json
@@ -79,6 +79,17 @@ def fingerprint(lines: list[str]) -> str:
     return hashlib.sha256('\n'.join(sorted(lines)).encode()).hexdigest()
 
 
+def all_artifacts(repo: str) -> list[dict]:
+    """全仓产物，新的在前。分页取完：号源要读最新那个，漏页会读到错的。"""
+    out, page = [], 1
+    while True:
+        batch = fetch(f'repos/{repo}/actions/artifacts?per_page=100&page={page}', 'artifacts')
+        out += batch
+        if len(batch) < 100:
+            return out
+        page += 1
+
+
 def main() -> int:
     repo = os.environ['REPO']
     run_number = int(os.environ['RUN_NUMBER'])
@@ -86,14 +97,21 @@ def main() -> int:
     head = os.environ.get('GITHUB_SHA', '')
     today = local_day(datetime.now(TZ).isoformat())
 
-    def started(r):
-        # 未开始的运行没有 run_started_at；用 created_at 兜底，与 cleanup.py 同一取法
-        return r.get('run_started_at') or r['created_at']
+    arts = [a for a in all_artifacts(repo) if a['name'].startswith(ARTIFACT + '-')]
+    arts.sort(key=lambda a: (a['created_at'], a['id']), reverse=True)
 
-    # shortcut: 只看最近 100 条运行；同内容产物被清理且超出 100 条时会退回新号，需调大 per_page
-    runs = fetch(f'repos/{repo}/actions/workflows/build.yml/runs?per_page=100', 'workflow_runs')
-    earlier = sorted((r for r in runs if r['run_number'] < run_number), key=lambda r: r['run_number'])
+    # 总序号＝最新产物名里的总序号＋1，不读运行历史。没有产物才退回 run_number。
+    base = None
+    for a in arts:
+        tag = a['name'][len(ARTIFACT) + 1:]
+        if re.fullmatch(SHAPE, tag):
+            base = int(tag.rsplit('.', 1)[1])
+            break
+    total = base + 1 if base is not None else run_number
 
+    # 当日号复用：最新产物若与本次「进包内容」相同，就沿用它那天的 yy.m.d 与当日号。
+    # 构建前拿不到产物哈希（版本名会写进产物，哈希依赖版本名），所以这里用进包路径的树指纹
+    # 代替：它只回答「这一轮会不会产出与最新产物同内容的包」。产物哈希的最终裁决见 verify_version.py。
     cache: dict[str, list[str]] = {}
 
     def fp_of(sha: str) -> str:
@@ -103,35 +121,38 @@ def main() -> int:
 
     mine = fp_of(head)
 
-    # §15「同一内容重跑同一号」：先找同一份内容上一次出过包的运行，沿用它那天的 yy.m.d 与当日号。
-    # 只在「今天」里找不够——2026-11-23 的 #109 就是同内容跨天重跑，当日号从 1 重来、涨了号。
-    for r in reversed(earlier):
-        arts = [a for a in fetch(f'repos/{repo}/actions/runs/{r["id"]}/artifacts', 'artifacts')
-                if a['name'].startswith(ARTIFACT + '-')]
-        if not arts or fp_of(r['head_sha']) != mine:
-            continue
-        tag = arts[0]['name'][len(ARTIFACT) + 1:]
-        if re.fullmatch(SHAPE, tag):
-            kept = tag.rsplit('.', 1)[0] + f'.{run_number}'
-            print(f'取号：内容同 {r["run_number"]} 号运行（{tag}），沿用其 yy.m.d 与当日号，只换总序号 → {kept}')
-            write_env(kept, run_number)
+    if arts:
+        newest = arts[0]
+        tag = newest['name'][len(ARTIFACT) + 1:]
+        src = newest.get('workflow_run') or {}
+        src_sha = src.get('head_sha')
+        same = bool(src_sha) and re.fullmatch(SHAPE, tag) and fp_of(src_sha) == mine
+        if same:
+            kept = tag.rsplit('.', 1)[0] + f'.{total}'
+            print(f'取号：内容同最新产物 {tag}，沿用其 yy.m.d 与当日号，总序号 {total}（最新产物 {base}＋1）→ {kept}')
+            write_env(kept, total)
             return 0
 
-    # 新内容：当日号＝它在今日运行序列里第一次出现的位置（从 1 数）。
-    seen: dict[str, int] = {}
-    for r in earlier:
-        if local_day(started(r)) != today:
+    # 当日号：今日产物里，与本次同内容的那个沿用它自己的当日号；不同内容则取「今日不同内容数＋1」。
+    todays = [a for a in arts if local_day(a['created_at']) == today]
+    daily, seen = None, set()
+    for a in sorted(todays, key=lambda x: x['created_at']):
+        src = a.get('workflow_run') or {}
+        if not src.get('head_sha'):
             continue
-        fp = fp_of(r['head_sha'])
-        if fp not in seen:
-            seen[fp] = len(seen) + 1
-    daily = seen.get(mine, len(seen) + 1)
+        fp = fp_of(src['head_sha'])
+        seen.add(fp)
+        tag = a['name'][len(ARTIFACT) + 1:]
+        if fp == mine and re.fullmatch(SHAPE, tag) and daily is None:
+            daily = int(tag.split('.')[3])
+    if daily is None:
+        daily = len(seen) + 1
 
-    version = f'{today}.{daily}.{run_number}'
-    print(f'取号：SHA={head} run_id={run_id} run_number={run_number} '
-          f'更早运行={len(earlier)} 今日不同内容={len(seen)} '
-          f'内容指纹={mine[:12]} 当日号={daily} 版本={version}')
-    write_env(version, run_number)
+    version = f'{today}.{daily}.{total}'
+    print(f'取号：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
+          f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
+          f'当日号={daily} 总序号={total}（{"最新产物 " + str(base) + "＋1" if base is not None else "无产物，取 run_number"}）版本={version}')
+    write_env(version, total)
     return 0
 
 if __name__ == '__main__':
