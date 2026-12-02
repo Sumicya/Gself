@@ -149,7 +149,7 @@ def main() -> int:
         daily = len(seen) + 1
 
     version = f'{today}.{daily}.{total}'
-    print(f'取号：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
+    print(f'取号（§13）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
           f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
           f'当日号={daily} 总序号={total}（{"最新产物 " + str(base) + "＋1" if base is not None else "无产物，取 run_number"}）版本={version}')
     write_env(version, total)
