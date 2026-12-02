@@ -1,5 +1,5 @@
 # Gself 出包：push（改动产物面）与手动触发都出 debug APK，产物名 Gself-<五段版本>，留 5 天。
-# 号源是 github.run_number 原值；清理在独立 job，构建红了也照跑。
+# 号源见规范 §13：内容取产物 SHA-256，总序号取最新产物名总序号＋1（无产物才退回 run_number）。清理在独立 job，构建红了也照跑。
 name: build
 
 on:
