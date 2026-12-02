@@ -202,6 +202,19 @@ def self_check() -> None:
     assert 'on' not in doc or isinstance('on', str)
 
 
+def version_contract() -> None:
+    """§13 契约：内容判据是产物 SHA-256，树指纹只是构建前的代理。
+
+    2026-12-02 实测：只改 tools/version.py 里一个 print 前缀（不进包），
+    APK 仍从 312,566 B 变成 312,564 B——因为 versionName 本身写进 APK。
+    所以构建前拿指纹判「内容同不同」只能算代理，不能当判据；
+    建成后必须用产物 digest 复核。这里钉住这两句不许被删掉。
+    """
+    src = (ROOT / 'tools/version.py').read_text(encoding='utf-8')
+    for need in ('产物 SHA-256', '代理'):
+        if need not in src:
+            fail('§13', f'tools/version.py 丢了「{need}」，内容判据退回纯树指纹')
+
 def main() -> int:
     if '--self-check' in sys.argv:
         self_check()
@@ -213,6 +226,7 @@ def main() -> int:
     docs()
     read_proof()
     releases()
+    version_contract()
     tools = [p for p in (ROOT / "tools").glob("*") if p.is_file()]  # 目录不算：py_compile 会留 __pycache__
     print(f'自检：工作流 {len(WORKFLOWS)} 个、工具 {len(tools)} 个；问题 {len(CHECKS)} 处')
     return 1 if CHECKS else 0
