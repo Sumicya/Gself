@@ -44,9 +44,19 @@ fun Hook.wakeStoppedApps() {
     }
 }
 
-/** 逐条日志的出声配额：热路径上的东西只在前几条出声，之后静默。 */
-private const val WAKE_LOG_LIMIT = 5
+/**
+ * 逐条日志的出声配额：热路径上的东西只在前几条出声，之后静默。
+ *
+ * `wake:` 走的是**时间闸**而不是纯计数。旧版全设备累计只打 5 条，开机几分钟就烧完，
+ * 之后 logcat 里永远没有这个标签——2026-12-05 真机上 `grep -c Gself` 得 0，
+ * 就是这个设计造成的，不是模块没工作。现在前 [WAKE_LOG_LIMIT] 条照打，
+ * 之后每 [WAKE_LOG_INTERVAL_MS] 放一条：最坏每 5 分钟一行，一天 288 行，
+ * 代价可以忽略，但任何时候都能取到证据。
+ */
+internal const val WAKE_LOG_LIMIT = 5
+internal const val WAKE_LOG_INTERVAL_MS = 5 * 60 * 1000L
 private val wakeLogged = AtomicInteger()
+private val wakeLastAt = java.util.concurrent.atomic.AtomicLong()
 private val keptNotifications = AtomicInteger()
 private val droppedRejects = AtomicInteger()
 
@@ -77,6 +87,42 @@ private fun intentOverloads(clazz: Class<*>, name: String): List<Method> =
         .filter { it.name == name && it.parameterTypes.any { p -> p == Intent::class.java } }
         .onEach { it.isAccessible = true }
 
+/**
+ * `wake:` 的出声判据，纯函数：只看「第几条、现在几点、上次几点」，不碰任何全局状态。
+ *
+ * 抽成纯函数是为了能测。带全局计数器的版本在 JVM 单测里没法重置，四个用例互相污染，
+ * 只能靠反射或开「测试专用重置口」——后者会被 `deadcode` 判成无人引用，也确实不该生产代码为测试开口子。
+ *
+ * 前 [limit] 条无条件打，之后每条与上次出声至少隔 [intervalMs]。
+ */
+internal fun wakeLogAllowed(n: Int, now: Long, last: Long, limit: Int, intervalMs: Long): Boolean {
+    if (n <= limit) return true
+    return now - last >= intervalMs
+}
+
+/**
+ * 热路径入口：自增计数、取钟、CAS 抢占出声资格，然后交给 [wakeLogAllowed] 判。
+ *
+ * `compareAndSet` 失败说明同一时刻已有人占了这一格，直接静默——宁可少一行，不多一行。
+ * 突发 100 条同步进来，只会有 1 条出声。
+ */
+internal fun shouldLogWake(): Boolean {
+    val n = wakeLogged.incrementAndGet()
+    val now = clockMs()
+    val last = wakeLastAt.get()
+    if (!wakeLogAllowed(n, now, last, WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)) return false
+    if (n <= WAKE_LOG_LIMIT) return true
+    return wakeLastAt.compareAndSet(last, now)
+}
+
+/**
+ * 时钟：默认 `SystemClock.elapsedRealtime()`，单测里换掉。
+ *
+ * 写成可替换是因为 `unitTests.isReturnDefaultValues = true` 让 Android 调用在 JVM 上恒返回 0，
+ * 限流分支就永远测不出真行为——只能测到「一直放行」。注入钟之后两条分支都能钉住。
+ */
+internal var clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
 /** 补 `FLAG_INCLUDE_STOPPED_PACKAGES` 并解冻目标；判据在 [Push.needsFlag]，这里只执行。 */
 private fun waken(intent: Intent) {
     // 全系统每条广播都进来，所以顺序是代价顺序：先一次位运算挡掉已补过的，再两次 contains 挡掉非推送，
@@ -87,7 +133,7 @@ private fun waken(intent: Intent) {
     intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
     // 出声前 5 条：这行是「推送到底有没有被放行」的唯一真机信号，不能删；
     // 但每条推送一行是常驻开销，所以只在前几条打。
-    if (wakeLogged.incrementAndGet() <= WAKE_LOG_LIMIT) trace("wake: $target（${intent.action}）")
+    if (shouldLogWake()) trace("wake: $target（${intent.action}）")
     unfreeze(target)
 }
 
