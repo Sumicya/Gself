@@ -11,7 +11,15 @@ private const val TAG = "Gself"
 internal const val GMS = "com.google.android.gms"
 internal const val GBOARD = "com.google.android.inputmethod.latin"
 
-/** 一行日志，只走 logcat：原先还调一次框架日志（落盘 + 跨进程），而这里每条命中推送都要跑一次。 */
+/**
+ * 一行日志，只走 logcat。
+ *
+ * 实测（2026-12-05，Android 17 / API 37，装 132）：`logcat -d -s Gself` 与
+ * `logcat -d -b all | grep Gself` 都是 **0 行**，而同一条内容在
+ * `/data/adb/lspd/log/modules_*.log` 里查得到；同期 `system_server` 有 97 行。
+ * 主 buffer 只有 256 KiB，开机那几行几分钟就被转掉。
+ * 所以「查不到」不等于「没执行」——判定类日志改走 [traceOnBoot] 落盘。
+ */
 fun trace(text: String) {
     Log.d(TAG, text)
 }
@@ -23,7 +31,7 @@ fun trace(text: String) {
  * 这里只补「载入判定」那几行——它们一共十来条，都在开机那一刻，不进热路径。
  * 热路径（`waken` / `keep notification`）仍然只走 logcat，省电的边界守在这里。
  */
-private fun traceOnBoot(api: io.github.libxposed.api.XposedInterface, text: String) {
+internal fun traceOnBoot(api: io.github.libxposed.api.XposedInterface, text: String) {
     Log.d(TAG, text)
     runCatching { api.log(Log.INFO, TAG, "[gself] $text") }
 }

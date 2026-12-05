@@ -37,10 +37,11 @@ import java.util.concurrent.atomic.AtomicReference
  *   代价是全系统每次解析都进一次 Xposed 桥，收益是零，因此删除。
  */
 fun Hook.wakeStoppedApps() {
+    // 达标行走框架日志：这是「模块有没有接管推送」的唯一判据，一辈子打一次，必须落在盘上。
     if (install("推送入口（AMS）") { broadcastEntryFlags() }) {
-        trace("推送达标：AMS 广播入口已挂")
+        traceOnBoot(api, "推送达标：AMS 广播入口已挂")
     } else {
-        trace("推送达标：AMS 广播入口没挂上——这台 ROM 上推送唤醒不工作")
+        traceOnBoot(api, "推送达标：AMS 广播入口没挂上——这台 ROM 上推送唤醒不工作")
     }
 }
 
