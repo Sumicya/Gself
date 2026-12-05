@@ -5,7 +5,11 @@
 内容＝产物 SHA-256。与最新产物相同就重用该号，不同才涨当日号。
 纯文档、纯 `tools/`、纯 `.github/` 的改动不进包，产物哈希不变，也就不涨号。
 
-总序号取最新产物名里的总序号＋1，**不读运行历史**；没有产物就取 `run_number`。
+总序号取最新产物名里的总序号＋1，**不读运行历史**；没有产物则当日号和总序号都从 1 起。
+
+`VERSION_CODE` 例外：它必须单调递增，否则 Android 拒绝覆盖安装（装过 130 的机器装不上 1）。
+所以 `VERSION_CODE` 仍取 `run_number`，和五段名里的总序号**脱钩**——两者含义不同，
+前者是安装序，后者是内容序。
 
 为什么构建前只能用代理：版本号要作为 `versionName` 写进 APK，APK 的 SHA-256 又包含它，
 所以「产物哈希」在构建那一刻之前根本不存在，没法拿来判重。本脚本因此只做**构建前**这段：
@@ -13,8 +17,8 @@
 
 代理会偏，实测记录（2026-12-02）：只改本文件里一个 `print` 前缀，不进包，
 APK 仍从 312,566 B 变成 312,564 B——因为 versionName 本身进了包，号变了内容就变了。
-也就是说**号与内容是互相决定的**：真判据是产物 SHA-256，树指纹只能缩小范围，
-最终以 GitHub 产物对象的 `digest`（`sha256:<hex>`）为准，这个复核在新产物上传后做。
+也就是说**号与内容是互相决定的**：真判据是产物文件当场 `sha256sum`（§13 明写「不读接口字段」），
+树指纹只能缩小范围。产物上传后要拿文件重算一次哈希，与已有产物比，相同就说明该复用。
 
 取不到运行历史就非 0 退出：宁可不出包，也不退回「按运行次数编号」那种自欺的算法。
 """
@@ -104,18 +108,19 @@ def main() -> int:
     arts = [a for a in all_artifacts(repo) if a['name'].startswith(ARTIFACT + '-')]
     arts.sort(key=lambda a: (a['created_at'], a['id']), reverse=True)
 
-    # 总序号＝最新产物名里的总序号＋1，不读运行历史。没有产物才退回 run_number。
+    # 总序号＝最新产物名里的总序号＋1，不读运行历史。
+    # 没有产物则当日号和总序号都从 1 起（§13，2026-12-05 起；旧版退回 run_number 已废）。
     base = None
     for a in arts:
         tag = a['name'][len(ARTIFACT) + 1:]
         if re.fullmatch(SHAPE, tag):
             base = int(tag.rsplit('.', 1)[1])
             break
-    total = base + 1 if base is not None else run_number
+    total = base + 1 if base is not None else 1
 
     # 当日号复用：最新产物若与本次「进包内容」相同，就沿用它那天的 yy.m.d 与当日号。
     # 构建前拿不到产物哈希（版本名会写进产物，哈希依赖版本名），所以这里用进包路径的树指纹
-    # 代替：它只回答「这一轮会不会产出与最新产物同内容的包」。产物哈希的最终裁决见 verify_version.py。
+    # 代替：它只回答「这一轮会不会产出与最新产物同内容的包」。产物哈希的最终裁决要在上传后拿文件重算，本脚本不做。
     cache: dict[str, list[str]] = {}
 
     def fp_of(sha: str) -> str:
@@ -150,7 +155,7 @@ def main() -> int:
         if fp == mine and re.fullmatch(SHAPE, tag) and daily is None:
             daily = int(tag.split('.')[3])
     if daily is None:
-        daily = len(seen) + 1
+        daily = len(seen) + 1 if arts else 1
 
     version = f'{today}.{daily}.{total}'
     print(f'取号（§13）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
