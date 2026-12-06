@@ -40,12 +40,19 @@ su -c "logcat -c"
 # —— 这里推一条推送 ——
 # 等 60 秒
 su -c "pidof $PKG"                                    # ③ 要有一个新 pid
-su -c "logcat -d -s Gself | tail -20"                 # ④ 要含 wake: $PKG
+su -c "grep -a 'wake 首条' /data/adb/lspd/log/modules_*.log | tail -3"  # ④ 要含 wake 首条：$PKG
 su -c "logcat -b events -d | grep am_proc_start | grep -E 'c2dm|firebase'"   # ⑤ 平台旁证
 ```
 
 ③④⑤ 全中才算通。④ 是模块自述，⑤ 是平台 EventLog，两者分开看。
-`wake:` 每进程只打前 5 条（118 起如此，117 是每条都打），所以 ④ 取 `tail` 不取 `head`。
+
+④ 为什么读框架日志而不是 `logcat -s Gself`：2026-12-05 在 Android 17 上实测，
+`logcat -d -s Gself` 与 `logcat -d -b all | grep Gself` 都是 0 行，而同一条内容在
+`/data/adb/lspd/log/modules_*.log` 里查得到，同期 `system_server` 有 97 行。
+主 buffer 只有 256 KiB，开机那几行几分钟就被转掉。**查不到不等于没执行。**
+
+`wake:` 逐条仍只走 logcat，前 5 条无条件、之后每 5 分钟一条；`wake 首条：` 一辈子一条，
+落在框架日志里，就是 ④ 要查的那行。
 
 ## 3. 耗电（这是本轮真正要的读数）
 

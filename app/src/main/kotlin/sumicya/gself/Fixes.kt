@@ -58,6 +58,7 @@ internal const val WAKE_LOG_LIMIT = 5
 internal const val WAKE_LOG_INTERVAL_MS = 5 * 60 * 1000L
 private val wakeLogged = AtomicInteger()
 private val wakeLastAt = java.util.concurrent.atomic.AtomicLong()
+private val wakeEverLogged = java.util.concurrent.atomic.AtomicBoolean()
 private val keptNotifications = AtomicInteger()
 private val droppedRejects = AtomicInteger()
 
@@ -71,13 +72,15 @@ private fun Hook.broadcastEntryFlags() {
             // filterIsInstance 每次调用都新建 ArrayList，而这里每次系统广播都进来一次。
             val intentIndex = m.parameterTypes.indexOfFirst { it == Intent::class.java }
             hook(m) { chain ->
-                (chain.args.getOrNull(intentIndex) as? Intent)?.let { waken(it) }
+                (chain.args.getOrNull(intentIndex) as? Intent)?.let { waken(it, api) }
                 chain.proceed()
             }
             hooked++
         }
     }
-    trace("hook active: AMS 广播入口 $hooked 个重载")
+    // 挂了几处是这个模块最要紧的数字：0 处＝钩子全没装上，与「装上了但没触发」是两回事。
+    // 走框架日志，logcat 里几分钟就转没了（2026-12-05 实测）。
+    traceOnBoot(api, "hook active: AMS 广播入口 $hooked 个重载")
 }
 
 private val BROADCAST_ENTRIES = listOf("broadcastIntent", "broadcastIntentWithFeature", "broadcastIntentLocked")
@@ -125,7 +128,7 @@ internal fun shouldLogWake(): Boolean {
 internal var clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
 /** 补 `FLAG_INCLUDE_STOPPED_PACKAGES` 并解冻目标；判据在 [Push.needsFlag]，这里只执行。 */
-private fun waken(intent: Intent) {
+private fun waken(intent: Intent, api: io.github.libxposed.api.XposedInterface) {
     // 全系统每条广播都进来，所以顺序是代价顺序：先一次位运算挡掉已补过的，再两次 contains 挡掉非推送，
     // 最后才取目标包名（要问 component / package）。绝大多数广播在前两步就退出。
     // 同一条广播会依次穿过 broadcastIntent / WithFeature / Locked，第 2、3 次进来时标志已补好。
@@ -135,6 +138,11 @@ private fun waken(intent: Intent) {
     // 出声前 5 条：这行是「推送到底有没有被放行」的唯一真机信号，不能删；
     // 但每条推送一行是常驻开销，所以只在前几条打。
     if (shouldLogWake()) trace("wake: $target（${intent.action}）")
+    // 开机后第一条放行的推送另写一次框架日志：logcat 主 buffer 几分钟就转掉，
+    // 而「今天到底拦到过推送没有」必须能从盘上查。一辈子一条，不在热路径。
+    if (wakeEverLogged.compareAndSet(false, true)) {
+        traceOnBoot(api, "wake 首条：$target（${intent.action}）")
+    }
     unfreeze(target)
 }
 

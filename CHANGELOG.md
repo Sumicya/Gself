@@ -1,3 +1,47 @@
+## 取证链路：从 logcat 搬到框架日志（2026-12-06 10:49 +08:00，规范 `0112b54074`）
+
+- **事故**：装 132 之后跑 `su -c 'logcat -d -s Gself | grep -a -E "推送达标|hook active|wake:"'`，
+  一行都没有。前三轮我一直以为是模块没加载或系统收紧了 logd。
+- **实测（Android 17 / API 37，132）**：
+  - `grep -a "sumicya.gself" /data/adb/lspd/log/modules_*.log` → **1 条**：
+    `[gself] Gself 载入 system_server（Android 17 / API 37）`。模块加载成功。
+  - `logcat -d -s Gself` → **0 行**。
+  - `logcat -d -b all | grep -a Gself` → **0 行**。
+  - 同期 `logcat -d -b all | grep -c system_server` → **97 行**。
+  - `logcat -g`：`main` 256 KiB / 253 KiB consumed / 837 KiB readable。
+- **判读**：不是模块没加载，也不是 logcat 整体不可用，是「只写 `Log.d` 的那部分」留不住。
+  主 buffer 256 KiB，开机那几行几分钟就被转掉。**查不到 ≠ 没执行。**
+- **改前→改后**：
+  - `推送达标：AMS 广播入口已挂/没挂上`：`trace`（仅 logcat）→ `traceOnBoot`（logcat＋框架日志）。
+  - `hook active: AMS 广播入口 N 个重载`：同上。N 是这个模块最要紧的数字——0 处＝钩子全没装上。
+  - `Hook.install` 失败时的 `hook skip`：另写一条框架日志。
+  - 新增 `wake 首条：<包名>（<action>）`：开机后第一条放行的推送写框架日志，一辈子一条。
+  - `traceOnBoot` 从 `private` 改 `internal`，**函数体一字未动**（16 轮往 `trace` 体内加东西导致 9 处
+    `Unresolved reference` 的坑，不再碰）。
+- **热路径不动**：`wake:` 逐条仍只走 `logcat`，前 5 条无条件、之后每 5 分钟一条。每条推送跨进程
+  写一次框架日志就是一次唤醒代价，与省电目标直接对冲。
+- **文档**：
+  - `docs/probe.md` 第 43 行的 `logcat -d -s Gself` 是废命令，改成读框架日志的 `wake 首条`，并附上
+    四条实测读数说明为什么换。
+  - `README.md` 的下载改成按 artifact id 直取。旧写法 `gh run download` 绑「最新一次运行」，而最新一次
+    可能被取消（同一分支连推两次会取消前一次）→ 取到空目录。
+- **未验证**：README 那条下载命令**没在手机上跑过**。沙箱到 `blob.core.windows.net` 的 302 跳转被
+  SSL 断连（`curl` exit 35），只验到「artifact id 取得到、`{id}/zip` 返回 302」这一步。
+- **产物**：134 号 `Gself-26.12.5.2.134`，313,077 B（run `47520364620`）。比 132 号 312,967 B 多 110 B。
+- **耗电仍未量**：从 2026-11-26 起到现在 10 天，一次放电区间读数都没有。
+- **读证（§4）**：本轮九份上游**未重新抓取**，沿用 `e57d3d83` 那轮的采样，提交 SHA 与字节照抄。
+  ponytail `skills/ponytail/SKILL.md` @ `96608e078b` 3,496 B——先驳需求：本轮先问「这个日志通道
+  到底该不该存在」，再动手。CL4R1T4S `ANTHROPIC/CLAUDE-CODE-FABLE-5.2.txt` @ `93a5847654`
+  957,315 B——算术用代码算：110 B 的差值、四条读数全是脚本取的，没手算。nagi-studio `README.md`
+  @ `b7bb3ee09f` 5,727 B；rea `README.md` @ `7d502ddb0d` 33,036 B——先看现状再定改法，先读
+  `probe.md` 原文才改。craft-anything `README.md` @ `090188d705` 27,859 B——比对原件：产物名
+  与 run_number 不一致这件事只算数据，不做推断。uncut `README.md` @ `481379bea0` 12,339 B——
+  禁静默截断：`gh run watch` 输出只取尾巴时不丢全文。ste80 `SKILL.md` @ `0d6f7994a5` 14,837 B——
+  一句一意，本标签按此写。codex-security `sdk/typescript/docs/cli.md` @ `c6432d1131` 162,145 B——
+  扫完不等于全覆盖：「README 下载命令未在手机验证」写进未验证，不掩饰。agentes-chat
+  `README.md` @ `8c1065e79d` 11,111 B——敏感动作等人批：本轮只推会话分支。shrink-anything
+  `skills/shrink-anything/SKILL.md`——能证明死的才删：`logcat -d -s Gself` 那条命令证死了才换掉。
+
 ## §13 号源改按产物 SHA-256；实测发现「树指纹当判据」会把该复用的号涨上去（2026-12-02 10:23 +08:00，规范 `6824a3f296`）
 
 - **规范更新**：`Sumicya/selfs` `GLOBAL.md` @ `6824a3f296`，10,331 B / 88 行（上一版 `e57d3d83` / 9,709 B）。
