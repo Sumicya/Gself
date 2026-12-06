@@ -48,16 +48,11 @@ class XposedMain : XposedModule() {
         val hooks = Hook(this, param.classLoader)
         // 这几行走两条路：logcat 与框架日志。探针读的是框架日志那个目录。
         traceOnBoot(hooks.api, "Gself 载入 system_server（Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}）")
-        // 三组各自兜底：一组抛出去会连累后面两组，且看不出是哪一组。
-        // 2026-12-06 实测：只有载入那一行落了盘，三组的判定行一条都没有，
-        // 说明有异常逃出了组边界。这里逐组捕获并把组名写进框架日志。
-        traceOnBoot(hooks.api, "开始装 推送入口")
+        // 三组各自兜底：一组抛出去会连累后面两组，且日志里看不出是哪一组。
+        // 每组自己的成功判定由该组打（如「推送达标」），这里只兜失败。
         runCatching { hooks.wakeStoppedApps() }.onFailure { traceOnBoot(hooks.api, "组失败 推送入口：$it") }
-        traceOnBoot(hooks.api, "开始装 通知")
         runCatching { hooks.notificationFixes() }.onFailure { traceOnBoot(hooks.api, "组失败 通知：$it") }
-        traceOnBoot(hooks.api, "开始装 Oplus")
         runCatching { hooks.oplusFixes() }.onFailure { traceOnBoot(hooks.api, "组失败 Oplus：$it") }
-        traceOnBoot(hooks.api, "三组装完")
     }
 
     /** app 进程入口：按包名分发 GMS / Gboard 两组。 */

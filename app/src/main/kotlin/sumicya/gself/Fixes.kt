@@ -38,8 +38,10 @@ import java.util.concurrent.atomic.AtomicReference
  */
 fun Hook.wakeStoppedApps() {
     // 达标行走框架日志：这是「模块有没有接管推送」的唯一判据，一辈子打一次，必须落在盘上。
-    if (install("推送入口（AMS）") { broadcastEntryFlags() }) {
-        traceOnBoot(api, "推送达标：AMS 广播入口已挂")
+    var hooked = -1
+    if (install("推送入口（AMS）") { hooked = broadcastEntryFlags() }) {
+        // 0 个重载＝一个挂载点都没找到，和「挂上了但没触发」不是一回事，必须同一个数字里看。
+        traceOnBoot(api, "推送达标：AMS 广播入口已挂，$hooked 个重载")
     } else {
         traceOnBoot(api, "推送达标：AMS 广播入口没挂上——这台 ROM 上推送唤醒不工作")
     }
@@ -63,7 +65,7 @@ private val keptNotifications = AtomicInteger()
 private val droppedRejects = AtomicInteger()
 
 /** 标志层：AMS 每个带 `Intent` 参数的广播重载都挂，按名字取全部重载，ROM 增删参数不影响命中。 */
-private fun Hook.broadcastEntryFlags() {
+private fun Hook.broadcastEntryFlags(): Int {
     val ams = classOf("com.android.server.am.ActivityManagerService")
     var hooked = 0
     for (name in BROADCAST_ENTRIES) {
@@ -78,9 +80,8 @@ private fun Hook.broadcastEntryFlags() {
             hooked++
         }
     }
-    // 挂了几处是这个模块最要紧的数字：0 处＝钩子全没装上，与「装上了但没触发」是两回事。
-    // 走框架日志，logcat 里几分钟就转没了（2026-12-05 实测）。
-    traceOnBoot(api, "hook active: AMS 广播入口 $hooked 个重载")
+    // 重载数并进「推送达标」那一条：挂了几处和「挂没挂上」是同一件事的两面。
+    return hooked
 }
 
 private val BROADCAST_ENTRIES = listOf("broadcastIntent", "broadcastIntentWithFeature", "broadcastIntentLocked")
