@@ -176,15 +176,18 @@ private fun waken(intent: Intent, api: io.github.libxposed.api.XposedInterface) 
  * （要等别的取消路径清掉，例如用户手动清除、渠道删除、用户切换）。
  *
  * 不在拦截时去查包是否还装着来区分「该清」与「不该清」：这个 Hook 跑在可能已持有通知锁的调用方线程上，
- * 在里面回调 PackageManager 有造成 system_server 锁序反转的风险，代价大于收益。日志里带 reason 值，
- * 先用真机数据确认 reason=5 到底会不会落在「包已删除」上，再决定要不要收窄。
+ * 在里面回调 PackageManager 有造成 system_server 锁序反转的风险，代价大于收益。
+ *
+ * 真机数据已到手（2026-12-07，见 [BLOCKED_REASONS]）：reason=5 一次都没出现过，
+ * 命中的全是 ColorOS 的 10020，且全是活着的应用。范围因此收窄到只剩 reason=5。
+ * 收窄之后这个 hook 可能长期不再命中——那是它本该有的样子，不是失效。
  */
 fun Hook.notificationFixes() {
     install("cancelAllNotificationsInt") {
         val nms = classOf("com.android.server.notification.NotificationManagerService")
         hook(find(nms, "cancelAllNotificationsInt")) { chain ->
             // ponytail: reason 按值认，不按下标——ROM 签名里 pkg / reason 的位置都随版本漂移，
-            //             而 reason 是唯一取值落在这三个数里的 int。代价是别的 int 参数恰好等于 5 / 10020 / 10021 时
+            //             而 reason 是唯一取值为 5 的 int。代价是别的 int 参数恰好等于 5 时会误拦一次取消
             //             会误拦一次取消（只影响「通知没被清掉」，不影响投递）。
             //             日志里带上命中的 reason 值：真机日志按值判定误拦（例如出现 reason=5 却并非包变化）。
             // 一次遍历取「第一个落在拦截集合里的 int」与「第一个 String」，不建列表：
@@ -409,10 +412,18 @@ private val wakelock = AtomicReference<Any?>()
 private var knownUnfreeze: Method? = null
 
 /**
- * 被忽略的通知取消原因：AOSP 的 `REASON_PACKAGE_CHANGED`(5；8 是 REASON_APP_CANCEL)，
- * 以及 ColorOS 15 / OxygenOS 15 自造的 10020 / 10021。
+ * 被忽略的通知取消原因：只留 AOSP 的 `REASON_PACKAGE_CHANGED`（值 5，`REASON_APP_CANCEL` 是 8）。
+ *
+ * 2026-12-07 真机数据（139，103.8 分钟，31 次命中）推翻了原先「连 ColorOS 自造的 10020 / 10021
+ * 一起拦」的做法：**31 次全部是 10020，reason=5 一次都没有**，而被拦的包是
+ * `fork.risin42.nagramx`(9)、`mark.via`(2)、`me.weishu.kernelsu`、`com.oplus.consumerIRApp`、
+ * `com.termux` —— 全是装着、在正常用的应用。
+ *
+ * 也就是说 10020 不是「包没了」的清理，而是这些应用自己刷新通知时被系统取消，我把它拦了回来。
+ * 每一次拦截都让应用重发一次（真机锁 `NMS:post:fork.risin42.nagramx` 7739 次、均值 0.09 秒），
+ * 这是模块自己制造的唤醒。README 承诺的范围也只是「通知不被『包变化』清掉」，10020 从未在承诺里。
  */
-private val BLOCKED_REASONS = setOf(NotificationListenerService.REASON_PACKAGE_CHANGED, 10020, 10021)
+private val BLOCKED_REASONS = setOf(NotificationListenerService.REASON_PACKAGE_CHANGED)
 
 private const val CONTROLLER = "com.android.server.am.BroadcastController"
 private const val STARTUP = "com.android.server.am.OplusAppStartupManager"
