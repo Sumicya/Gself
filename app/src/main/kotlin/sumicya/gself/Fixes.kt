@@ -62,6 +62,7 @@ private val wakeLogged = AtomicInteger()
 private val wakeLastAt = java.util.concurrent.atomic.AtomicLong()
 private val wakeEverLogged = java.util.concurrent.atomic.AtomicBoolean()
 private val keptNotifications = AtomicInteger()
+private val keepLastAt = java.util.concurrent.atomic.AtomicLong()
 private val droppedRejects = AtomicInteger()
 
 /** 标志层：AMS 每个带 `Intent` 参数的广播重载都挂，按名字取全部重载，ROM 增删参数不影响命中。 */
@@ -118,6 +119,22 @@ internal fun shouldLogWake(): Boolean {
     if (!wakeLogAllowed(n, now, last, WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)) return false
     if (n <= WAKE_LOG_LIMIT) return true
     return wakeLastAt.compareAndSet(last, now)
+}
+
+/** 通知保留的出声配额：前 [KEEP_LOG_LIMIT] 条逐条记，之后按 [WAKE_LOG_INTERVAL_MS] 记累计。 */
+internal const val KEEP_LOG_LIMIT = 5
+
+/**
+ * 通知保留的出声判据，与 [shouldLogWake] 同一套时间闸，只是计数器独立。
+ *
+ * 抽成独立函数而不是复用 `wakeLogged`：两处的计数含义不同，共用一个计数器会让
+ * 「拦截次数」和「放行次数」互相吃掉配额。
+ */
+private fun shouldLogKeep(): Boolean {
+    val now = clockMs()
+    val last = keepLastAt.get()
+    if (now - last < WAKE_LOG_INTERVAL_MS) return false
+    return keepLastAt.compareAndSet(last, now)
 }
 
 /**
@@ -181,8 +198,15 @@ fun Hook.notificationFixes() {
                 }
             }
             val hit = reason ?: return@hook chain.proceed()
-            // 只在头几次出声：整包取消在装包/更新时是成批来的，逐条记就是洪水。
-            if (keptNotifications.incrementAndGet() <= 5) trace("keep notification: $pkg（reason=$hit）")
+            // 拦了多少次要能从盘上查：这个数是「通知保留」到底制造了多少次唤醒的唯一凭据。
+            // 只写 logcat 的旧做法在这台机器上查不到（2026-12-05 实测），所以走框架日志。
+            // 前 5 条逐条记，之后每 5 分钟记一条累计数——热路径上不能每条都跨进程写。
+            val n = keptNotifications.incrementAndGet()
+            if (n <= KEEP_LOG_LIMIT) {
+                traceOnBoot(api, "keep notification: $pkg（reason=$hit）第 $n 次")
+            } else if (shouldLogKeep()) {
+                traceOnBoot(api, "keep notification: 累计 $n 次，最近 $pkg（reason=$hit）")
+            }
             null
         }
     }
