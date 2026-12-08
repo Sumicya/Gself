@@ -92,6 +92,9 @@ su -c "dumpsys deviceidle | grep -E 'mState|mLightState|mLastIdleEntryTime'"
    一开始判成「音频焦点泄漏、要修的大问题」；主人一句「昨晚闭屏听了一晚上 ASMR」就推翻了——
    那是正常播放。**亮屏/闭屏听流媒体产生的 `AudioMix` 和 wifi 流量都不是故障。**
    判这一类之前先问「这段时间主人在干什么」。
+   闭环：`dumpsys package u0a337` 刷不出结果（它不认 uid、排版也不一样），
+   正解是 `cmd package list packages -U | grep "uid:10337"` → `tv.danmaku.bili`。
+   8 次、单次最长 90 分、合计 8.3 小时，与「闭屏听一晚上 ASMR」逐项对得上。**这条线到此关闭。**
 
 同一份读数里，本模块相关的是 `NotificationManagerService:post:<包名>`，
 2026-12-07 实测 4.9 分 / 869.1 分 = **0.56%**（剔除 ASMR 那段后 1.32%）。
