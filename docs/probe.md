@@ -59,8 +59,11 @@ su -c "logcat -b events -d | grep am_proc_start | grep -E 'c2dm|firebase'"   # �
 模块自己报不了耗电，只能问系统。三条命令，**装新版前后各跑一次**才可比：
 
 ```bash
-# ① 系统侧：哪个进程在耗
-su -c "dumpsys batterystats --charged | grep -E 'Estimated power|system_server|uid ' | head -30"
+# ① 先记窗口长度（占比的分母，必须有）
+su -c 'cat /proc/uptime'
+
+# ② 系统侧：哪个进程在耗
+su -c "dumpsys batterystats | grep -E 'Estimated power|system_server|uid ' | head -30"
 
 # ② 唤醒锁：有没有人拿着锁不放
 su -c "dumpsys power | grep -E 'Wake Locks|mWakefulness|mHoldingWakeLockSuspendBlocker'"
@@ -74,7 +77,25 @@ su -c "dumpsys deviceidle | grep -E 'mState|mLightState|mLastIdleEntryTime'"
 - ① 里 `system_server` 的 estimated power 是模块代价的上界（模块跑在里面）。比值比绝对值有用：
   记下「system_server 占比 / 总电量」。
 - ② 里如果 `FCMXX`（本模块的唤醒锁 tag）长时间挂在表里，说明解冻没释放，这才是真问题。
+  **但 `dumpsys power` 只给瞬时值**，看不到累计时长；要看累计时长必须用下面那条
+  `batterystats` 的 partial wake locks 段。
 - ③ 里 `mState=IDLE` 占比低说明根本没进待机，那时量什么都在噪音里。
+
+**判读 partial wake locks 段的三条铁律**（2026-12-07 踩出来的，每条都真错过一次）：
+
+1. **用 `actual=` 那栏，不要用前面那个 `7h 32m 52s` 可读栏。** 锁可以重叠持有，
+   `actual=` 是累计墙钟时间，比按次相加的可读栏更大。差过一次 45 分钟（452.9 对 498.0 分）。
+2. **先算出窗口长度再谈占比。** `cat /proc/uptime` 秒数 ÷ 60 是分母。
+   没有分母时「59 秒」和「7 小时」没法比。`--charged` 在充电状态给的是充电周期统计，
+   不能与上一个放电周期对比；要「装前装后」对比就必须都在放电态。
+3. **大锁先问它是不是用户自己造的。** 2026-12-07 实测 `AudioMix` 498 分＝窗口 57.3%，
+   一开始判成「音频焦点泄漏、要修的大问题」；主人一句「昨晚闭屏听了一晚上 ASMR」就推翻了——
+   那是正常播放。**亮屏/闭屏听流媒体产生的 `AudioMix` 和 wifi 流量都不是故障。**
+   判这一类之前先问「这段时间主人在干什么」。
+
+同一份读数里，本模块相关的是 `NotificationManagerService:post:<包名>`，
+2026-12-07 实测 4.9 分 / 869.1 分 = **0.56%**（剔除 ASMR 那段后 1.32%）。
+拿它当「模块耗电」的量级参照。
 
 **对比口径**：同一台机、同一段时长（比如都放 6 小时）、同一块电量区间（比如都从 100% 到 80%），
 换版本前后各跑一次 ①，看 `system_server` 那一行的变化。绝对值没有意义，只看同条件前后的差。
