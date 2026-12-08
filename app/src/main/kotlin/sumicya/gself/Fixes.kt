@@ -138,13 +138,23 @@ internal const val KEEP_LOG_LIMIT = 5
 internal fun shouldLogKeep(n: Int, now: Long, last: Long): Boolean =
     wakeLogAllowed(n, now, last, KEEP_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
-/** 热路径入口：与 [shouldLogWake] 同形，计数器独立。 */
+/**
+ * 抢闸判据，纯函数：出声之后该不该把 `last` 推进到 `now`。
+ *
+ * 抽出来是为了能测——`shouldLogWake` 的 CAS 分支一直测不到（私有函数 + 全局计数器，
+ * JVM 单测里没法重置），本轮不该把这个洞再抄一份。前 [KEEP_LOG_LIMIT] 条不动 `last`
+ * （它们无条件出声，推进了反而会挡住紧随其后的累计行）；超限的那条必须是抢到闸的人
+ * 来推进，否则同一格会被多个线程重复占。
+ */
+internal fun shouldAdvanceGate(n: Int, limit: Int): Boolean = n > limit
+
+/** 热路径入口：取计数、判闸、抢闸，计数器独立于 [shouldLogWake]。 */
 private fun shouldLogKeepHot(): Boolean {
     val n = keptNotifications.get()
     val now = clockMs()
     val last = keepLastAt.get()
     if (!shouldLogKeep(n, now, last)) return false
-    if (n <= KEEP_LOG_LIMIT) return true
+    if (!shouldAdvanceGate(n, KEEP_LOG_LIMIT)) return true
     return keepLastAt.compareAndSet(last, now)
 }
 

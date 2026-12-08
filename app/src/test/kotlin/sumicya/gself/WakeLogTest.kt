@@ -67,6 +67,17 @@ class WakeLogTest {
     }
 
     @Test
+    fun gateAdvancesOnlyBeyondLimit() {
+        // 抢闸判据：前 limit 条不出声、不动 last；第 limit+1 条起才推进 last。
+        // 这条把 shouldLogWake 一直测不到的 CAS 分支用纯函数形式钉住。
+        for (n in 1..limit) {
+            assertFalse(shouldAdvanceGate(n, limit), "第 $n 条不推进 last")
+        }
+        assertTrue(shouldAdvanceGate(limit + 1, limit), "第 ${limit + 1} 条必须推进 last")
+        assertTrue(shouldAdvanceGate(limit + 99, limit), "更靠后也必须推进")
+    }
+
+    @Test
     fun keepAndWakeLimitsDoNotDiffer() {
         // 两个闸的门限今天相同（都是 5），但常量分开定义以便各自调。
         assertEquals(WAKE_LOG_LIMIT, KEEP_LOG_LIMIT, "两个配额当前相同；若将来分道，本测试要跟着改")

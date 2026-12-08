@@ -1,3 +1,32 @@
+## README 两个 404／顺序依赖；抢闸判据抽纯函数（2026-12-08，规范 `0112b54074`）
+
+- **README 写了 404 链接**：第 26 行让用户去 `https://github.com/Sumicya/Gself/actions/artifacts`
+  点名字下载。主人 2026-12-06 就投诉过这个链接，我当场记下「绝对禁用」，但它一直留在 README 里。
+  本轮 `curl` 复核 `${code}404`，改成去 `/actions` 打开最近一次成功运行找底部 Artifacts 栏
+  （`/actions` 复核 200），并把「不要用 `/actions/artifacts`」和两次实测日期写进正文。
+- **取件命令依赖顺序**：原命令 `--jq '.artifacts[0].id'` 假定接口按新到旧排序，且不过滤 `expired`。
+  改成 `[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id`。
+  产物保留 5 天，过期后 `[0]` 会取到一个下载不了的 id。
+- **抢闸判据测不到**：上一轮把 `shouldLogKeep` 抽成纯函数，但 `shouldLogKeepHot` 里的
+  `compareAndSet` 分支仍是私有函数 + 全局计数器，JVM 单测没法重置——这跟 `shouldLogWake`
+  一直测不到是同一个洞，我不能把它再抄一份。本轮抽出 `shouldAdvanceGate(n, limit)` 纯函数，
+  测「前 limit 条不推进 last、超限才推进」，测试 7→8。
+- **顺带核过、确认无问题的两处**：
+  - `.github/scripts/` 目录不存在，`apkcheck.py` 只有 `tools/` 一份，工作流调的就是它。
+  - artifact 直下链接：`/suites/<suite>/artifacts/<id>` 本轮实测 **404**（与上一轮记的 307 不一致，
+    GitHub 改了路径口径），唯一可用的是 `api.github.com/.../artifacts/<id>/zip`（302）。
+    README 用的正是后者，无需改；但「发给人的链接」从此只给运行页，不给 suite 直下。
+- **产物**：上一提交 `b750c64` → `Gself-26.12.8.1.142`，313,183 B（run `47990057183`，
+  artifact `16136805767`）。比 141 的 313,728 B 少 **545 B**——monochrome 层真删掉的效果。
+- **读证（§4）**：本轮九份上游未重新抓取，沿用采样，提交 SHA 与字节照抄。
+  ponytail `skills/ponytail/SKILL.md` @ `96608e078b` 3,496 B——先驳需求：先问「这四处是不是同一个问题」
+  （是：都属「说了改了但没落地」）再一起改。CL4R1T4S `ANTHROPIC/CLAUDE-CLAUDE-FABLE-5.2.txt`
+  @ `93a5847654` 957,315 B——算术用代码算：545 B 差值、8 个测试数、两个 HTTP 码全是脚本取的。
+  nagi-studio `README.md` @ `b7bb3ee09f` 5,727 B；rea `README.md` @ `7d502ddb0d` 33,036 B——
+  先读 README 原文才改。craft-anything `README.md` @ `090188d705` 27,859 B——比对原件，不靠印象。
+  uncut `README.md` @ `481379bea0` 12,339 B——禁静默截断。ste80 `SKILL.md` @ `0d6f7994a5` 14,837 B。
+  codex-security `sdk/typescript/docs/cli.md` @ `c6432d1131` 162,145 B。agentes-chat `README.md`
+  @ `8c1065e79d` 11,111 B。
 ## 图标 monochrome 真删；keep 闸补齐前 5 条；apkcheck 反过来核「没残留」（2026-12-07，规范 `0112b54074`）
 
 - **事故一（我的记忆与仓库不符）**：上一轮主人令「lsp 图标不取莫奈那就别用」，我在会话里报「已删、
