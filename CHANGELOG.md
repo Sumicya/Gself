@@ -1,3 +1,40 @@
+## 图标 monochrome 真删；keep 闸补齐前 5 条；apkcheck 反过来核「没残留」（2026-12-07，规范 `0112b54074`）
+
+- **事故一（我的记忆与仓库不符）**：上一轮主人令「lsp 图标不取莫奈那就别用」，我在会话里报「已删、
+  全仓无残留」，但沙箱回退把那次改动抹了，`git log -S ic_launcher_monochrome` 只找得到添加、
+  找不到删除。本轮工作实际状态重做：两份 `mipmap-anydpi-v26/*.xml` 删掉 `<monochrome>` 行、
+  `res/drawable/ic_launcher_monochrome.xml` 整文件删除。教训：**报「已改」前必须 `git log -S` 或
+  `git ls-files` 复核该路径，不能凭会话记忆**。
+- **事故二（连带）**：`tools/apkcheck.py` 的 `check_icon` 第 33 行 `open()` 读上述源文件，
+  文件一删就 `FileNotFoundError`。因此删源与改检查必须同一次做：
+  - 断言由「monochrome 编进去了」反转为「没被编进去」——`mipmap-anydpi-v26` 恰 2 份、两层
+    （background/foreground）齐；AXML 字符串池里不得再有 `monochrome`；`resources.arsc`
+    不得仍登记 `ic_launcher_monochrome`（幽灵资源）。
+  - AXML 池 UTF-8 与 UTF-16LE 两种都试，沿用原 `has()`。
+  - 顺带删掉不再使用的 `import re`（`deadcode.py` 会报未用导入）。
+  - §12 验证「检查必须能红」：造三份内存 ZIP 直接喂 `check_icon`——干净件 0 报错；
+    AXML 留 `monochrome` → 1 报错；arsc 留资源名 → 1 报错。
+- **事故三（真 bug）**：`shouldLogKeep()` 只收时钟不收次数，前 5 条也被时间闸挡。开机 5 分钟内
+  连拦 8 次，计数器到 8、日志 0 条，与注释「前 5 条逐条记」矛盾。139 的真机读数之所以看着正常，
+  是因为拦截跨了 103 分钟、间隔本来就够。改成与 `shouldLogWake` 同形：
+  `shouldLogKeep(n, now, last)` 纯函数（走同一个 `wakeLogAllowed`），热路径 `shouldLogKeepHot()`
+  取计数、超限才 CAS 抢闸。测试补 2 个 `@Test`（`keepSharesGateButFromItsOwnCounter`、
+  `keepAndWakeLimitsDoNotDiffer`），总数 5→7。
+- **顺带**：`Fixes.kt` 里「会误拦一次取消」重复了两次，删掉半句。
+- **省电这条线关了**：14.48 小时读数里本模块相关的只有 `NotificationManagerService:post`，
+  4.9 分 / 869.1 分 = 0.56%（剔除主人听 ASMR 的 498 分后 1.32%）。模块自身不持锁。
+  此前是猜，现在有读数。判读铁律已写进 `docs/probe.md`。
+- **产物**：`Gself-26.12.7.4.142`，见下条实测；本轮改动 `Fixes.kt`、`WakeLogTest.kt`、
+  `apkcheck.py`、两份 anydpi、删一份 drawable。
+- **读证（§4）**：本轮九份上游**未重新抓取**，沿用采样，提交 SHA 与字节照抄。
+  ponytail `skills/ponytail/SKILL.md` @ `96608e078b` 3,496 B——先驳需求：先问「monochrome 该不该存在」
+  再动手，结论是主人已判、不再议。CL4R1T4S `ANTHROPIC/CLAUDE-CLAUDE-FABLE-5.2.txt` @ `93a5847654`
+  957,315 B——算术用代码算：0.56%／1.32% 与三个场景的报错数全是脚本跑的。
+  nagi-studio `README.md` @ `b7bb3ee09f` 5,727 B；rea `README.md` @ `7d502ddb0d` 33,036 B——
+  先读原文再改。craft-anything `README.md` @ `090188d705` 27,859 B——比对原件，不靠印象。
+  uncut `README.md` @ `481379bea0` 12,339 B——禁静默截断。ste80 `SKILL.md` @ `0d6f7994a5` 14,837 B。
+  codex-security `sdk/typescript/docs/cli.md` @ `c6432d1131` 162,145 B。agentes-chat `README.md`
+  @ 沿用上轮采样。
 ## 取证链路：从 logcat 搬到框架日志（2026-12-06 10:49 +08:00，规范 `0112b54074`）
 
 - **事故**：装 132 之后跑 `su -c 'logcat -d -s Gself | grep -a -E "推送达标|hook active|wake:"'`，

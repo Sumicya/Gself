@@ -9,14 +9,14 @@
   `base.apk!/lib/arm64-v8a` 直接 mmap，压过的 .so 会抛 `UnsatisfiedLinkError`（2026-11-07 真机实测）。
   ABI 只许 arm64-v8a（Android 16 设备全是 64 位）。
 - `assets/LICENSE` 必须与仓根 `LICENSE` 逐字节相同（GPL-3 §6 要求随包附许可）。
-- 单色图标层要真的编进 `mipmap-anydpi-v26`：AXML 的字符串池可能是 UTF-8 或 UTF-16LE，两种都试。
+- 图标层：`mipmap-anydpi-v26` 恰 2 份且两层（background/foreground）都在；
+  monochrome 已按 2026-12-07 的指令移除，因此反过来核它没残留在 AXML 或 resources.arsc 里。
 - 体积预算：APK 700000、dex 250000、原生 400000 字节。
 
 用法：`python3 tools/apkcheck.py [apk]`，默认取 `app/build/outputs/apk/debug/Gself-*.apk`。
 """
 import glob
 import os
-import re
 import sys
 import zipfile
 
@@ -30,22 +30,29 @@ def has(blob: bytes, s: str) -> bool:
 
 
 def check_icon(z: zipfile.ZipFile, problems: list[str]) -> str:
-    src = open('app/src/main/res/drawable/ic_launcher_monochrome.xml', encoding='utf-8').read()
-    pathdata = re.findall(r'android:pathData="([^"]+)"', src)
-    if len(pathdata) != 1:
-        problems.append(f'源文件应有且只有一条 path，实际 {len(pathdata)} 条')
-        return '源文件形状不合'
+    """图标层核验。
+
+    2026-12-07：主人令「lsp 图标不取莫奈那就别用」，`<monochrome>` 声明与
+    `res/drawable/ic_launcher_monochrome.xml` 已删。所以这里从「核 monochrome 编进去了」
+    反过来：**核它没被编进去**。源文件删掉而 resources.arsc 仍登记该资源名，
+    说明删得不彻底（幽灵资源占体积、且声称支持主题图标而实际是空层）。
+
+    判据只看编译产物。AXML 字符串池可能是 UTF-8 或 UTF-16LE，两种都试。
+    """
     names = z.namelist()
     anydpi = sorted(n for n in names if 'mipmap-anydpi-v26' in n)
-    mono = sorted(n for n in names if n.endswith('ic_launcher_monochrome.xml'))
-    layers = {n: all(has(z.read(n), k) for k in ('background', 'foreground', 'monochrome'))
-              for n in anydpi}
-    exact = len(mono) == 1 and has(z.read(mono[0]), pathdata[0])
-    arsc = 'resources.arsc' in names and has(z.read('resources.arsc'), 'ic_launcher_monochrome')
-    if len(anydpi) != 2 or len(mono) != 1 or not all(layers.values()) or not exact or not arsc:
-        problems.append(f'图标层核验不通过：anydpi-v26={len(anydpi)} 三层={list(layers.values())} '
-                        f'monochrome={len(mono)} 逐字节相同={exact} arsc 登记={arsc}')
-    return f'anydpi-v26 {len(anydpi)} 个、monochrome {len(mono)} 份、arsc 登记 {arsc}'
+    layers = {n: (has(z.read(n), 'background'), has(z.read(n), 'foreground')) for n in anydpi}
+    mono_in_axml = [n for n in anydpi if has(z.read(n), 'monochrome')]
+    mono_in_arsc = 'resources.arsc' in names and has(z.read('resources.arsc'), 'ic_launcher_monochrome')
+    if len(anydpi) != 2:
+        problems.append(f'mipmap-anydpi-v26 应有 2 份，实际 {len(anydpi)}: {anydpi}')
+    if not all(all(v) for v in layers.values()):
+        problems.append(f'图标层缺 background/foreground：{layers}')
+    if mono_in_axml:
+        problems.append(f'monochrome 层已声明移除，但 AXML 里仍有：{mono_in_axml}')
+    if mono_in_arsc:
+        problems.append('monochrome 源文件已删，resources.arsc 仍登记 ic_launcher_monochrome（幽灵资源）')
+    return f'anydpi-v26 {len(anydpi)} 份／两层齐={all(all(v) for v in layers.values())}／monochrome 残留={len(mono_in_axml)} 份、arsc={mono_in_arsc}'
 
 
 def main() -> int:

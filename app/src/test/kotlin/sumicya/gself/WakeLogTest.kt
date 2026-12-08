@@ -55,6 +55,24 @@ class WakeLogTest {
     }
 
     @Test
+    fun keepSharesGateButFromItsOwnCounter() {
+        // 2026-12-07 修回归：旧版 shouldLogKeep 只有时间闸、不收次数，
+        // 开机 5 分钟内连拦 8 次会一条都不出，与「前 5 条逐条记」矛盾。
+        for (n in 1..KEEP_LOG_LIMIT) {
+            assertTrue(shouldLogKeep(n, 0L, 0L), "前 $KEEP_LOG_LIMIT 条必须出声，不受时间闸限制")
+            assertTrue(shouldLogKeep(n, 999_999_999L, 999_999_999L), "第 $n 条不论时刻都必须出声")
+        }
+        assertFalse(shouldLogKeep(KEEP_LOG_LIMIT + 1, 1000L, 1000L), "超限且未到间隔：静默")
+        assertTrue(shouldLogKeep(KEEP_LOG_LIMIT + 1, 1000L + interval, 1000L), "超限但到间隔：放一条")
+    }
+
+    @Test
+    fun keepAndWakeLimitsDoNotDiffer() {
+        // 两个闸的门限今天相同（都是 5），但常量分开定义以便各自调。
+        assertEquals(WAKE_LOG_LIMIT, KEEP_LOG_LIMIT, "两个配额当前相同；若将来分道，本测试要跟着改")
+    }
+
+    @Test
     fun intervalIsWorstCaseRate() {
         // 「最坏每 5 分钟一行、一天 288 行」这句话的算术凭据。
         val perDay = 24L * 60 * 60 * 1000 / WAKE_LOG_INTERVAL_MS

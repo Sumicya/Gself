@@ -129,11 +129,22 @@ internal const val KEEP_LOG_LIMIT = 5
  *
  * 抽成独立函数而不是复用 `wakeLogged`：两处的计数含义不同，共用一个计数器会让
  * 「拦截次数」和「放行次数」互相吃掉配额。
+ *
+ * **`n` 必须参与判断。** 2026-12-07 修：旧实现只看时间闸，前 [KEEP_LOG_LIMIT] 条
+ * 也被它挡了——开机 5 分钟内连拦 8 次，计数器已到 8、日志却一条没有，
+ * 与「前 5 条逐条记」的承诺不符。现在与 [shouldLogWake] 同形：
+ * 先用 [wakeLogAllowed] 判「第几条 + 隔多久」，超限的才去 CAS 抢时间闸那一格。
  */
-private fun shouldLogKeep(): Boolean {
+internal fun shouldLogKeep(n: Int, now: Long, last: Long): Boolean =
+    wakeLogAllowed(n, now, last, KEEP_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
+
+/** 热路径入口：与 [shouldLogWake] 同形，计数器独立。 */
+private fun shouldLogKeepHot(): Boolean {
+    val n = keptNotifications.get()
     val now = clockMs()
     val last = keepLastAt.get()
-    if (now - last < WAKE_LOG_INTERVAL_MS) return false
+    if (!shouldLogKeep(n, now, last)) return false
+    if (n <= KEEP_LOG_LIMIT) return true
     return keepLastAt.compareAndSet(last, now)
 }
 
@@ -188,7 +199,7 @@ fun Hook.notificationFixes() {
         hook(find(nms, "cancelAllNotificationsInt")) { chain ->
             // ponytail: reason 按值认，不按下标——ROM 签名里 pkg / reason 的位置都随版本漂移，
             //             而 reason 是唯一取值为 5 的 int。代价是别的 int 参数恰好等于 5 时会误拦一次取消
-            //             会误拦一次取消（只影响「通知没被清掉」，不影响投递）。
+            //             （只影响「通知没被清掉」，不影响投递）。
             //             日志里带上命中的 reason 值：真机日志按值判定误拦（例如出现 reason=5 却并非包变化）。
             // 一次遍历取「第一个落在拦截集合里的 int」与「第一个 String」，不建列表：
             // 这条 Hook 每次整包取消都会进来，而 `filterIsInstance` 每次都要新建 ArrayList。
@@ -205,9 +216,11 @@ fun Hook.notificationFixes() {
             // 只写 logcat 的旧做法在这台机器上查不到（2026-12-05 实测），所以走框架日志。
             // 前 5 条逐条记，之后每 5 分钟记一条累计数——热路径上不能每条都跨进程写。
             val n = keptNotifications.incrementAndGet()
-            if (n <= KEEP_LOG_LIMIT) {
+            if (!shouldLogKeepHot()) {
+                // 静默：已过前 KEEP_LOG_LIMIT 条，且距上次出声不足间隔。
+            } else if (n <= KEEP_LOG_LIMIT) {
                 traceOnBoot(api, "keep notification: $pkg（reason=$hit）第 $n 次")
-            } else if (shouldLogKeep()) {
+            } else {
                 traceOnBoot(api, "keep notification: 累计 $n 次，最近 $pkg（reason=$hit）")
             }
             null
