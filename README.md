@@ -1,8 +1,23 @@
 # Gself
 
-LSPosed 纯 Hook 模块，把 Google 在国产 ROM 上被砍掉的语义补回来：推送能唤醒已停止的应用、通知不被「包变化」清掉、ColorOS 放行 Google、通行密钥不限特权浏览器、Gboard 剪贴板不限条数。
+## 是什么
+
+LSPosed 纯 Hook 模块（Android 16+ / API 36），把 Google 在国产 ROM 上被砍掉的语义补回来，五件事：
+
+| 组 | 补回什么 |
+| --- | --- |
+| 推送 | 唤醒已停止（frozen / stopped）的应用 |
+| 通知 | 「包变化」不再清掉通知（只认 `reason=5`） |
+| ColorOS | 放行 Google 的防火墙与限制广播 |
+| 通行密钥 | 不限特权浏览器 |
+| Gboard | 剪贴板不限条数 |
 
 无界面、无配置、不写文件——装上、勾作用域、重启。
+
+## 从哪下
+
+本仓不发版、不打 tag，**包只从 GitHub Actions 的 artifact 取**，保留 5 天。产物名 `Gself-<版本>`。
+命令见下一节；浏览器路径见下一节末尾。
 
 ## 装
 
@@ -52,4 +67,4 @@ rm -rf /storage/emulated/0/Download/Gself-*
 
 GNU General Public License v3.0 or later：`LICENSE` 为 GPL-3.0 全文，APK 内 `assets/LICENSE` 随包附同一份。选它是因为合并了 GPL-3.0 的 `yangFenTuoZi/GooglePasswordManagerUnlock`（通行密钥解限）与 `chenyue404/GboardHook`（Gboard 剪贴板），推送线源自 `fcmfix`；改上游处与日期见 `CHANGELOG.md`。
 
-规范：[Sumicya/selfs](https://github.com/Sumicya/selfs) 最新 `GLOBAL.md`（有 open 规范 PR 时为其 head，无则为 `main`）。
+规范：[Sumicya/selfs](https://github.com/Sumicya/selfs) 的 `GLOBAL.md`。生效提交按 §2 取：有 open 规范 PR 取 head，无则 `main`（2026-12-08 取样为 `c84adc066e`，文件 blob `d7ac4910b7`，10,322 B）。
