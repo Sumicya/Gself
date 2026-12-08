@@ -34,6 +34,8 @@ class Hook(val api: XposedInterface, val loader: ClassLoader) {
         true
     } catch (t: Throwable) {
         trace("hook skip $name: $t")
+        // 挂载点失败是 ROM 不匹配的直接证据，落盘才留得住（logcat 主 buffer 几分钟就转掉）。
+        runCatching { api.log(android.util.Log.INFO, "Gself", "[gself] hook skip $name: $t") }
         false
     }
 

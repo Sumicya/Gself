@@ -13,89 +13,76 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 全部挂载点：三组，每组一个顶层扩展函数，由 [XposedMain] 直接调用。
  *
- * 只剩 AOSP 与 ColorOS/Oplus 两条线。真机 `service list` 里没有 powerkeeper / millet /
- * smartpower，MIUI 那套挂载点在这台设备上从未命中过一次，删掉；非 ColorOS 的机器上
- * 第三组会整组 `hook skip`，不影响前两组。
+ * 只剩 AOSP 与 ColorOS/Oplus 两条线：真机 `service list` 里没有 powerkeeper / millet /
+ * smartpower，MIUI 那套挂载点一次都没命中过，已删。非 ColorOS 机器上第三组整组 `hook skip`，
+ * 不影响前两组。
  */
 
 // ---------- 1. 推送唤醒（核心） ----------
 
 /**
- * 让推送广播绕过「停止态不得投递」：两层挂载，一层管语义，一层管标志。
+ * 让推送广播绕过「停止态不得投递」，只挂一层：AMS 的广播入口，补 `FLAG_INCLUDE_STOPPED_PACKAGES`。
  *
- * 语义层（`停止态决策`）：AOSP 判定「要不要排除停止态应用」只有一处枢轴——`Intent.isExcludingStopped()`
- * （android-16.0.0_r1 `core/java/android/content/Intent.java:10023`）。`IntentResolver#buildResolveList`
- * 在 `IntentResolver.java:729` 取值，`:749` 据此跳过停止态过滤器；`BroadcastSkipPolicy` 全文没有第二处
- * 停止态判断。在这一层对定向推送答「不排除」，不依赖哪个 AMS 重载进来，也不怕 ROM 改签名。
- *
- * 标志层（`推送入口（AMS）`）：在 `ActivityManagerService` 所有带 `Intent` 参数的广播重载上补
- * `FLAG_INCLUDE_STOPPED_PACKAGES`——原生系统发 boot_completed 就是加这个标志
- * （`ActivityManagerService.java:5144`），真机 shell 对照实验也证明只有带它的广播才能投递到停止态应用。
- * 补标志必须赶在 `BroadcastController#broadcastIntentLocked` 复制 intent（`:896`）之前：复制之后
- * 系统会给**副本**补 `FLAG_EXCLUDE_STOPPED_PACKAGES`（`:922`，注释原文「By default broadcasts do not
- * go to stopped apps」），那时改原件已经晚了。这也是 2026-10-30 前挂 BC 从不命中的同一处机制。
- *
- * 两层的分工是可观测的：标志层命中时语义层静默（标志已让枢轴返回 false），标志层漏掉的推送由语义层
- * 兜底并打一行 `决策入口兜底`——这行同时是「还有没挂上的 AMS 入口」的客观信号。
+ * 为什么只这一层（2026-11-24 按第一性原理砍掉的另一层）：
+ * - AOSP 判定「要不要排除停止态应用」的唯一枢轴是 `Intent.isExcludingStopped()`（`Intent.java:10023`），
+ *   它的实现就一行：`(mFlags & (0x10|0x20)) == 0x10`。**只要 0x20 在位，它必然返回 false**，
+ *   `Intent.java:7200` 原文「If both of these flags are set, this one wins」。
+ * - 全系统给广播补 `0x10` 的地方只有一处：`BroadcastController.java:922`
+ *   （「By default broadcasts do not go to stopped apps」），在 `broadcastIntentLocked` 里、补在**入参那个
+ *   intent 上**。标志层恰好挂在同一入口之前，先补 0x20 再让原方法跑，于是 922 补的 0x10 与它并存，
+ *   而 0x20 胜出。
+ * - 被砍掉的语义层当时挂 `Intent#isExcludingStopped`，那是个在 `IntentResolver#buildResolveList` 里
+ *   每个 intent 解析都要问一次的方法（`IntentResolver.java:729`），广播/活动/服务/provider 四个域共用。
+ *   它的收益只剩「标志层漏掉的推送由它兜底」，而真机上一次 `决策入口兜底` 都没出现过。
+ *   代价是全系统每次解析都进一次 Xposed 桥，收益是零，因此删除。
  */
 fun Hook.wakeStoppedApps() {
-    val decided = install("停止态决策") { stoppedFilterDecision() }
-    val flagged = install("推送入口（AMS）") { broadcastEntryFlags() }
-    // 两层是互为保险的：一行讲清哪层活着，比让主人去两条日志里拼强。
-    if (decided || flagged) {
-        trace("推送达标：语义层${if (decided) "在" else "缺"}｜标志层${if (flagged) "在" else "缺"}")
+    // 达标行走框架日志：这是「模块有没有接管推送」的唯一判据，一辈子打一次，必须落在盘上。
+    var hooked = -1
+    if (install("推送入口（AMS）") { hooked = broadcastEntryFlags() }) {
+        // 0 个重载＝一个挂载点都没找到，和「挂上了但没触发」不是一回事，必须同一个数字里看。
+        traceOnBoot(api, "推送达标：AMS 广播入口已挂，$hooked 个重载")
     } else {
-        trace("推送达标：两层都没挂上——这台 ROM 上推送唤醒不工作")
+        traceOnBoot(api, "推送达标：AMS 广播入口没挂上——这台 ROM 上推送唤醒不工作")
     }
 }
-
-/** 已补标志的推送条数：只看「哪一层在干活」，不参与判据。 */
-private val patchedPushes = AtomicInteger()
-
-/** 语义层命中条数；0 而标志层一直在补，说明枢轴没被调用（被内联或被 ROM 改写）。 */
-private val decisionHits = AtomicInteger()
 
 /**
- * 语义层：把 `Intent.isExcludingStopped()` 对定向推送改答 false。
+ * 逐条日志的出声配额：热路径上的东西只在前几条出声，之后静默。
  *
- * 这个方法是 AOSP 的公共方法（每次 intent 解析问一次），ROM 一般不改名；它只有三行、理论上可能被
- * ART 内联，所以标志层保留——两层任何一层活着，推送都不会因为停止态被丢。
+ * `wake:` 走的是**时间闸**而不是纯计数。旧版全设备累计只打 5 条，开机几分钟就烧完，
+ * 之后 logcat 里永远没有这个标签——2026-12-05 真机上 `grep -c Gself` 得 0，
+ * 就是这个设计造成的，不是模块没工作。现在前 [WAKE_LOG_LIMIT] 条照打，
+ * 之后每 [WAKE_LOG_INTERVAL_MS] 放一条：最坏每 5 分钟一行，一天 288 行，
+ * 代价可以忽略，但任何时候都能取到证据。
  */
-private fun Hook.stoppedFilterDecision() {
-    hook(find(Intent::class.java, "isExcludingStopped")) { chain ->
-        val intent = chain.thisObject as? Intent ?: return@hook chain.proceed()
-        // 快路：原生答案本来就是 false（没带 EXCLUDE，或已带 INCLUDE）时直接放行——
-        // proceed() 的返回值与「返回 false」完全相同，省掉后面的字符串判据。绝大多数解析走这里。
-        if (!Push.excludesStopped(intent.flags)) return@hook chain.proceed()
-        if (!Push.isTargetedPush(intent)) return@hook chain.proceed()
-        val hits = decisionHits.incrementAndGet()
-        // 只在标志层漏了这条时出声：前 3 次逐条记，之后每 100 次记一次，避免洪水
-        if (intent.flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES == 0 && (hits <= 3 || hits % 100 == 0)) {
-            trace("决策入口兜底：${Push.targetOf(intent)}（${intent.action} 未带 0x20，第 $hits 次）")
-        }
-        false
-    }
-    trace("停止态决策已接管：Intent#isExcludingStopped")
-}
+internal const val WAKE_LOG_LIMIT = 5
+internal const val WAKE_LOG_INTERVAL_MS = 5 * 60 * 1000L
+private val wakeLogged = AtomicInteger()
+private val wakeLastAt = java.util.concurrent.atomic.AtomicLong()
+private val wakeEverLogged = java.util.concurrent.atomic.AtomicBoolean()
+private val keptNotifications = AtomicInteger()
+private val keepLastAt = java.util.concurrent.atomic.AtomicLong()
+private val droppedRejects = AtomicInteger()
 
 /** 标志层：AMS 每个带 `Intent` 参数的广播重载都挂，按名字取全部重载，ROM 增删参数不影响命中。 */
-private fun Hook.broadcastEntryFlags() {
+private fun Hook.broadcastEntryFlags(): Int {
     val ams = classOf("com.android.server.am.ActivityManagerService")
     var hooked = 0
     for (name in BROADCAST_ENTRIES) {
         for (m in intentOverloads(ams, name)) {
-            // Intent 的下标在装挂载点时就定下来（按类型算，ROM 在前后插参数都不影响），
-            // 运行期直接按下标取：`filterIsInstance` 每次调用都会新建一个 ArrayList，
-            // 而这里每次系统广播都会进来一次，白分配。
+            // Intent 的下标装挂载点时定下来（按类型算，ROM 前后插参数都不影响），运行期直接取：
+            // filterIsInstance 每次调用都新建 ArrayList，而这里每次系统广播都进来一次。
             val intentIndex = m.parameterTypes.indexOfFirst { it == Intent::class.java }
             hook(m) { chain ->
-                (chain.args.getOrNull(intentIndex) as? Intent)?.let { waken(it, "AMS#$name") }
+                (chain.args.getOrNull(intentIndex) as? Intent)?.let { waken(it, api) }
                 chain.proceed()
             }
             hooked++
         }
     }
-    trace("hook active: AMS 广播入口 $hooked 个重载")
+    // 重载数并进「推送达标」那一条：挂了几处和「挂没挂上」是同一件事的两面。
+    return hooked
 }
 
 private val BROADCAST_ENTRIES = listOf("broadcastIntent", "broadcastIntentWithFeature", "broadcastIntentLocked")
@@ -106,23 +93,96 @@ private fun intentOverloads(clazz: Class<*>, name: String): List<Method> =
         .filter { it.name == name && it.parameterTypes.any { p -> p == Intent::class.java } }
         .onEach { it.isAccessible = true }
 
-/** 补 `FLAG_INCLUDE_STOPPED_PACKAGES` 并解冻目标；判据全在 [Push.needsStoppedPatch]，这里只执行。 */
-private fun waken(intent: Intent, where: String) {
-    // 快路：已带 INCLUDE 的广播直接退出，连 component / package 都不读。
-    // 同一条广播会依次穿过 broadcastIntent / broadcastIntentWithFeature / broadcastIntentLocked，
-    // 第 2、3 次进来时标志已经补好，这里只剩一次位运算。
-    // 这条快路依赖 [Push.needsStoppedPatch] 的第一个合取项（带 INCLUDE 必不需要补），
-    // 该不变量由 PushTest#includeFlagNeverNeedsPatch 钉住，删掉那边这个提前返回就会变语义。
-    if (intent.flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES != 0) return
-    // 目标包名只查一次：判据与日志共用，不为了「可读」多走一遍 component / package 取值
+/**
+ * `wake:` 的出声判据，纯函数：只看「第几条、现在几点、上次几点」，不碰任何全局状态。
+ *
+ * 抽成纯函数是为了能测。带全局计数器的版本在 JVM 单测里没法重置，四个用例互相污染，
+ * 只能靠反射或开「测试专用重置口」——后者会被 `deadcode` 判成无人引用，也确实不该生产代码为测试开口子。
+ *
+ * 前 [limit] 条无条件打，之后每条与上次出声至少隔 [intervalMs]。
+ */
+internal fun wakeLogAllowed(n: Int, now: Long, last: Long, limit: Int, intervalMs: Long): Boolean {
+    if (n <= limit) return true
+    return now - last >= intervalMs
+}
+
+/**
+ * 热路径入口：自增计数、取钟、CAS 抢占出声资格，然后交给 [wakeLogAllowed] 判。
+ *
+ * `compareAndSet` 失败说明同一时刻已有人占了这一格，直接静默——宁可少一行，不多一行。
+ * 突发 100 条同步进来，只会有 1 条出声。
+ */
+internal fun shouldLogWake(): Boolean {
+    val n = wakeLogged.incrementAndGet()
+    val now = clockMs()
+    val last = wakeLastAt.get()
+    if (!wakeLogAllowed(n, now, last, WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)) return false
+    if (n <= WAKE_LOG_LIMIT) return true
+    return wakeLastAt.compareAndSet(last, now)
+}
+
+/** 通知保留的出声配额：前 [KEEP_LOG_LIMIT] 条逐条记，之后按 [WAKE_LOG_INTERVAL_MS] 记累计。 */
+internal const val KEEP_LOG_LIMIT = 5
+
+/**
+ * 通知保留的出声判据，与 [shouldLogWake] 同一套时间闸，只是计数器独立。
+ *
+ * 抽成独立函数而不是复用 `wakeLogged`：两处的计数含义不同，共用一个计数器会让
+ * 「拦截次数」和「放行次数」互相吃掉配额。
+ *
+ * **`n` 必须参与判断。** 2026-12-07 修：旧实现只看时间闸，前 [KEEP_LOG_LIMIT] 条
+ * 也被它挡了——开机 5 分钟内连拦 8 次，计数器已到 8、日志却一条没有，
+ * 与「前 5 条逐条记」的承诺不符。现在与 [shouldLogWake] 同形：
+ * 先用 [wakeLogAllowed] 判「第几条 + 隔多久」，超限的才去 CAS 抢时间闸那一格。
+ */
+internal fun shouldLogKeep(n: Int, now: Long, last: Long): Boolean =
+    wakeLogAllowed(n, now, last, KEEP_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
+
+/**
+ * 抢闸判据，纯函数：出声之后该不该把 `last` 推进到 `now`。
+ *
+ * 抽出来是为了能测——`shouldLogWake` 的 CAS 分支一直测不到（私有函数 + 全局计数器，
+ * JVM 单测里没法重置），本轮不该把这个洞再抄一份。前 [KEEP_LOG_LIMIT] 条不动 `last`
+ * （它们无条件出声，推进了反而会挡住紧随其后的累计行）；超限的那条必须是抢到闸的人
+ * 来推进，否则同一格会被多个线程重复占。
+ */
+internal fun shouldAdvanceGate(n: Int, limit: Int): Boolean = n > limit
+
+/** 热路径入口：取计数、判闸、抢闸，计数器独立于 [shouldLogWake]。 */
+private fun shouldLogKeepHot(): Boolean {
+    val n = keptNotifications.get()
+    val now = clockMs()
+    val last = keepLastAt.get()
+    if (!shouldLogKeep(n, now, last)) return false
+    if (!shouldAdvanceGate(n, KEEP_LOG_LIMIT)) return true
+    return keepLastAt.compareAndSet(last, now)
+}
+
+/**
+ * 时钟：默认 `SystemClock.elapsedRealtime()`，单测里换掉。
+ *
+ * 写成可替换是因为 `unitTests.isReturnDefaultValues = true` 让 Android 调用在 JVM 上恒返回 0，
+ * 限流分支就永远测不出真行为——只能测到「一直放行」。注入钟之后两条分支都能钉住。
+ */
+internal var clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+/** 补 `FLAG_INCLUDE_STOPPED_PACKAGES` 并解冻目标；判据在 [Push.needsFlag]，这里只执行。 */
+private fun waken(intent: Intent, api: io.github.libxposed.api.XposedInterface) {
+    // 全系统每条广播都进来，所以顺序是代价顺序：先一次位运算挡掉已补过的，再两次 contains 挡掉非推送，
+    // 最后才取目标包名（要问 component / package）。绝大多数广播在前两步就退出。
+    // 同一条广播会依次穿过 broadcastIntent / WithFeature / Locked，第 2、3 次进来时标志已补好。
+    if (!Push.needsFlag(intent.action, intent.flags)) return
     val target = Push.targetOf(intent) ?: return
-    if (!Push.needsStoppedPatch(intent.action, target, intent.flags)) return
     intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-    if (patchedPushes.incrementAndGet() == 3 && decisionHits.get() == 0) {
-        trace("停止态决策未被调用：3 条推送已补标志，Intent#isExcludingStopped 一次未进（可能被内联）")
+    // 出声前 5 条：这行是「推送到底有没有被放行」的唯一真机信号，不能删；
+    // 但每条推送一行是常驻开销，所以只在前几条打。
+    if (shouldLogWake()) trace("wake: $target（${intent.action}）")
+    // 开机后第一条放行的推送另写一次框架日志：logcat 主 buffer 几分钟就转掉，
+    // 而「今天到底拦到过推送没有」必须能从盘上查。一辈子一条，不在热路径。
+    if (wakeEverLogged.compareAndSet(false, true)) {
+        traceOnBoot(api, "wake 首条：$target（${intent.action}）")
     }
     unfreeze(target)
-    trace("wake: $target（$where）")
 }
 
 // ---------- 2. 通知不被自动清除 ----------
@@ -137,16 +197,19 @@ private fun waken(intent: Intent, where: String) {
  * （要等别的取消路径清掉，例如用户手动清除、渠道删除、用户切换）。
  *
  * 不在拦截时去查包是否还装着来区分「该清」与「不该清」：这个 Hook 跑在可能已持有通知锁的调用方线程上，
- * 在里面回调 PackageManager 有造成 system_server 锁序反转的风险，代价大于收益。日志里带 reason 值，
- * 先用真机数据确认 reason=5 到底会不会落在「包已删除」上，再决定要不要收窄。
+ * 在里面回调 PackageManager 有造成 system_server 锁序反转的风险，代价大于收益。
+ *
+ * 真机数据已到手（2026-12-07，见 [BLOCKED_REASONS]）：reason=5 一次都没出现过，
+ * 命中的全是 ColorOS 的 10020，且全是活着的应用。范围因此收窄到只剩 reason=5。
+ * 收窄之后这个 hook 可能长期不再命中——那是它本该有的样子，不是失效。
  */
 fun Hook.notificationFixes() {
     install("cancelAllNotificationsInt") {
         val nms = classOf("com.android.server.notification.NotificationManagerService")
         hook(find(nms, "cancelAllNotificationsInt")) { chain ->
             // ponytail: reason 按值认，不按下标——ROM 签名里 pkg / reason 的位置都随版本漂移，
-            //             而 reason 是唯一取值落在这三个数里的 int。代价是别的 int 参数恰好等于 5 / 10020 / 10021 时
-            //             会误拦一次取消（只影响「通知没被清掉」，不影响投递）。
+            //             而 reason 是唯一取值为 5 的 int。代价是别的 int 参数恰好等于 5 时会误拦一次取消
+            //             （只影响「通知没被清掉」，不影响投递）。
             //             日志里带上命中的 reason 值：真机日志按值判定误拦（例如出现 reason=5 却并非包变化）。
             // 一次遍历取「第一个落在拦截集合里的 int」与「第一个 String」，不建列表：
             // 这条 Hook 每次整包取消都会进来，而 `filterIsInstance` 每次都要新建 ArrayList。
@@ -159,7 +222,17 @@ fun Hook.notificationFixes() {
                 }
             }
             val hit = reason ?: return@hook chain.proceed()
-            trace("keep notification: $pkg（reason=$hit）")
+            // 拦了多少次要能从盘上查：这个数是「通知保留」到底制造了多少次唤醒的唯一凭据。
+            // 只写 logcat 的旧做法在这台机器上查不到（2026-12-05 实测），所以走框架日志。
+            // 前 5 条逐条记，之后每 5 分钟记一条累计数——热路径上不能每条都跨进程写。
+            val n = keptNotifications.incrementAndGet()
+            if (!shouldLogKeepHot()) {
+                // 静默：已过前 KEEP_LOG_LIMIT 条，且距上次出声不足间隔。
+            } else if (n <= KEEP_LOG_LIMIT) {
+                traceOnBoot(api, "keep notification: $pkg（reason=$hit）第 $n 次")
+            } else {
+                traceOnBoot(api, "keep notification: 累计 $n 次，最近 $pkg（reason=$hit）")
+            }
             null
         }
     }
@@ -184,15 +257,12 @@ fun Hook.oplusFixes() {
         trace("OplusAppStartup 自启动闸门已关")
     }
 
-    // 代理广播整个关掉：AOSP 没有这个东西，广播一律由系统自己投递，不代跑。
-    // ponytail: 不再逐条判「实参里有没有推送 action」，而是一律返回 NOT_INCLUDE——省掉了从散字符串
-    //             实参里认 action / 包名的整套启发式（旧 Push.actionIn / packageIn + 包名正则）。
-    //             代价是所有广播都不再走 ColorOS 的代理合批，这部分功耗回到系统自己身上。
-    //             真机若发现待机耗电明显上升，把「实参里有推送 action」的判据加回来。
+    // 只把推送挡在代理之外：一律 NOT_INCLUDE 会让全系统广播都不合批（2026-11-24 真机耗电）。认错只会「不进代理」。
     install("OplusProxyBroadcast") {
         val notInclude = field(classOf("com.android.server.am.OplusProxyBroadcast\$RESULT"), "NOT_INCLUDE").get(null)
-        hook(find(classOf("com.android.server.am.OplusProxyBroadcast"), "shouldProxy")) { notInclude }
-        trace("OplusProxyBroadcast 代理已全关")
+        hook(find(classOf("com.android.server.am.OplusProxyBroadcast"), "shouldProxy")) { chain ->
+            if (Push.anyPushAction(chain.args)) notInclude else chain.proceed()
+        }
     }
 
     install("Hans GMS 限制") {
@@ -237,7 +307,9 @@ private fun Hook.googleNetworkFirewallFix() {
         )
 
         if (shouldDrop) {
-            trace("Oplus Google network reject dropped: uid=$uid, type=$networkType")
+            if (droppedRejects.incrementAndGet() <= 5) {
+                trace("Oplus Google network reject dropped: uid=$uid, type=$networkType")
+            }
             null
         } else {
             chain.proceed()
@@ -307,6 +379,9 @@ internal fun shouldDropGoogleFirewallReject(
         uid >= 0 &&
         uid % ANDROID_PER_USER_RANGE in googleAppIds
 
+/** 空 WorkSource 复用一份：`unfreezeIfNeed` 只读它，既不持有也不改。 */
+private val EMPTY_WORK_SOURCE = WorkSource()
+
 /**
  * 解冻目标应用（ColorOS）：调用之前捕获的 `OplusProxyWakeLock.unfreezeIfNeed`。
  * 由 [wakeStoppedApps] 在放行推送广播时调用；失败不影响广播放行。
@@ -323,7 +398,10 @@ private fun unfreeze(target: String) {
             trace("unfreeze 跳过：没有 4 参 unfreezeIfNeed 签名")
             return
         }
-    if (runCatching { method.invoke(lock, uid, WorkSource(), WAKELOCK_TAG, WAKELOCK_OWNER) }.isFailure) {
+    // 每条放行的推送都会进来，所以两件事都不做：不新建 WorkSource（复用一份空的），
+    // 也不在失败时逐条打日志——失败会持续失败，那是每推送一行 logcat。
+    val failed = runCatching { method.invoke(lock, uid, EMPTY_WORK_SOURCE, WAKELOCK_TAG, WAKELOCK_OWNER) }.isFailure
+    if (failed && knownUnfreeze == null) {
         trace("unfreeze 跳过：4 参签名调用失败")
         return
     }
@@ -343,9 +421,13 @@ private val systemContext: Context? by lazy {
     }.getOrNull()
 }
 
-private fun uidOf(pkg: String): Int? = systemContext
+/** 包名 → uid，带缓存：`getPackageUid` 是 Binder 调用，而这里每条放行的推送都进来。 */
+private val uidCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+private fun uidOf(pkg: String): Int? = uidCache[pkg] ?: (systemContext
     ?.let { ctx -> runCatching { ctx.packageManager.getPackageUid(pkg, 0) }.getOrNull() }
-    ?.takeIf { it >= 0 }
+    ?.takeIf { it >= 0 && uidCache.size < 64 }
+    ?.also { uidCache[pkg] = it })
 
 private val wakelock = AtomicReference<Any?>()
 
@@ -353,10 +435,24 @@ private val wakelock = AtomicReference<Any?>()
 private var knownUnfreeze: Method? = null
 
 /**
- * 被忽略的通知取消原因：AOSP 的 `REASON_PACKAGE_CHANGED`(5；8 是 REASON_APP_CANCEL)，
- * 以及 ColorOS 15 / OxygenOS 15 自造的 10020 / 10021。
+ * 被忽略的通知取消原因：只留 AOSP 的 `REASON_PACKAGE_CHANGED`（值 5，`REASON_APP_CANCEL` 是 8）。
+ *
+ * 2026-12-07 真机数据（139，103.8 分钟，31 次命中）推翻了原先「连 ColorOS 自造的 10020 / 10021
+ * 一起拦」的做法：**31 次全部是 10020，reason=5 一次都没有**，而被拦的包是
+ * `fork.risin42.nagramx`(9)、`mark.via`(2)、`me.weishu.kernelsu`、`com.oplus.consumerIRApp`、
+ * `com.termux` —— 全是装着、在正常用的应用。
+ *
+ * 也就是说 10020 不是「包没了」的清理，而是这些应用自己刷新通知时被系统取消，我把它拦了回来。
+ *
+ * **不要**据此说「拦截制造了唤醒」：拦截速率 0.30 次/分，而 `NMS:post:fork.risin42.nagramx`
+ * 的速率是 12.79 次/分，即使每次拦截都必然引起一次重发，31 次也只占 7739 次的 0.40%。
+ * 那条锁压在这条 hook 上既不充分也不必要，唤醒来源另找。
+ *
+ * 改这条的真正依据是范围：README 承诺的只是「通知不被『包变化』清掉」，10020 / 10021 从未在
+ * 承诺里，是代码多拦的；实测这 31 次拦的全是活着的应用，属于误拦。省电是删掉误拦的结果，
+ * 不是改动的理由——这两件事不许混写。
  */
-private val BLOCKED_REASONS = setOf(NotificationListenerService.REASON_PACKAGE_CHANGED, 10020, 10021)
+private val BLOCKED_REASONS = setOf(NotificationListenerService.REASON_PACKAGE_CHANGED)
 
 private const val CONTROLLER = "com.android.server.am.BroadcastController"
 private const val STARTUP = "com.android.server.am.OplusAppStartupManager"
