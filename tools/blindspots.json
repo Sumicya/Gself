@@ -3,7 +3,7 @@
     {
       "path": "app/src/main/res",
       "why": "资源由 aapt2 编译，源码里没有调用点",
-      "limit": "资源名（ic_launcher_monochrome、app_name 等）的引用与重复资源查不出来"
+      "limit": "资源名（app_name、ic_launcher 等）的引用与重复资源查不出来"
     },
     {
       "path": "gradle/libs.versions.toml",

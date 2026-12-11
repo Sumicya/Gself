@@ -1,3 +1,72 @@
+## 读规范、统一 CI（2026-12-11，规范 `d7ac4910b7` / selfs `c84adc066e`）
+
+主人令「读规范统一ci」。按 §2 取生效提交：`gh api repos/Sumicya/selfs/pulls --jq '[.[] | select(.state=="open")] | length'` = 0，无 open 规范 PR，取 `main` = `c84adc066ef86c99d40cca1b00300b1b865c3b49`；`GLOBAL.md` blob `d7ac4910b77ec20e0cf0e283dd2afa5d54a62089`，10,322 B（`wc -c` = 10322，与 README 采样值一致）。
+
+### 改了什么（CI / 自检 / 文档对齐）
+
+- `tools/check.py`：去掉硬编码旧规范版本（旧 `1a2d3d6`/8,852 B/23 条），节号按现行 GLOBAL.md 对齐（工作流=§12/附录 B、对外=§14、脚本位置=§10、文档=§15、盲区=§11/附录 C、读证=§4）。读证上游补 `shrink-anything`（附录 A 第 10 个仓）。README 检查改为 §15 四件事（`## 是什么/从哪下/怎么装/怎么删`，且不许多出别的 `##`）。新增：工作流开头注释检查、job/step 中文 `name` 检查、清理 job 与构建 job 同并发组检查。
+- `.github/workflows/build.yml`：给两个 job 补中文 `name`（构建/清理），给两处无名 `checkout` 补中文 `name`（取代码），满足附录 B「job/step 的 `name` 用中文」。
+- `tools/deadcode.py` / `tools/cleanup.py` / `tools/version.py`：旧节号注释对齐现行规范（清旧=§11、对外=§14、等=§9、号源=§13）。
+- `README.md`：按 §15 收成四节（是什么/从哪下/怎么装/怎么删）；项目限制与许可证的现行事实并入「是什么/装」，详细归属与现行决定留在 CHANGELOG 历史，不再单列额外 `##` 章节。
+- `tools/blindspots.json`：去掉已删除资源 `ic_launcher_monochrome` 的过期示例名。
+
+### 读证（§4，附录 A；2026-12-11 采样，+08:00）
+
+本轮按附录 A 逐项取读。大文件未全文逐字复核，标「未读全文」。`Dodaios/ste80-humanizer` 本轮 `gh api` 返回 404（仓库不可达/更名/删除，未确认），沿用上轮采样值并标未验证；首/中/尾三行本轮无法复取。
+
+| 上游 | 路径 | 分支头提交 SHA | 字节 | 状态 |
+| --- | --- | --- | ---: | --- |
+| DietrichGebert/ponytail | `skills/ponytail/SKILL.md` | `c0e8ebd941` | 3,496 | 已读全文（52 行） |
+| elder-plinius/CL4R1T4S | `ANTHROPIC/CLAUDE-CODE-FABLE-5.2.txt` | `93a5847654` | 957,315 | 未读全文（7,832 行，采样首/中/尾） |
+| nagi-studio/skills | `README.md` | `80c8cae1ff` | 8,675 | 已读全文（111 行） |
+| morluto/rea | `README.md` | `5a98cfbe75` | 13,836 | 已读全文（239 行） |
+| storytold/craft-anything | `README.md` | `a348fd398b` | 29,153 | 已读全文（448 行） |
+| Balanov/uncut | `README.md` | `e9864e42ee` | 14,236 | 已读全文（299 行） |
+| Dodaios/ste80-humanizer | `SKILL.md` | `0d6f7994a5`（上轮采样） | 14,837（上轮采样） | 未验证：本轮仓库 404 |
+| openai/codex-security | `sdk/typescript/docs/cli.md` | `e038ad4fc4` | 201,477 | 未读全文（3,717 行，采样首/中/尾） |
+| agentes-chat/agentes-chat | `README.md` | `c790d27bf2` | 11,118 | 已读全文（121 行） |
+| EL4CTEO/shrink-anything | `skills/shrink-anything/SKILL.md` | `49383f36ca` | 3,366 | 已读全文（41 行） |
+
+首/中/尾三行（本轮实取）：
+
+- ponytail `c0e8ebd941` 3,496 B（52 行）
+  - 首：`---` / `name: ponytail` / `description: >`
+  - 中：`(空行)` / `1. Does it need to exist? Skip features, options and flexibility nobody asked for, and name them in one line. A vague request ("build me X") gets the smallest version that does the core job.` / `2. Already in this codebase (a helper, component, service, pattern)? Use it the way the surrounding code does.`
+  - 尾：`| **lite** | Build what was asked. Name the smaller option in one line and let the user pick. |` / `| **full** | The rules above. Default. |` / `| **ultra** | Also question the request: before building, push back on any part the need does not justify. |`
+- CL4R1T4S `93a5847654` 957,315 B（7,832 行，未读全文）
+  - 首：`(空行)` / `(空行)` / `--- [system prompt] ---`
+  - 中：`(空行)` / `Automate the complete Benepass reimbursement flow — from login through submission — using browser automation, Gmail integration for verification codes, and file upload for receipts.` / `(空行)`
+  - 尾：`    * Cons: Your remote session will only start once the session start hook is completed` / `* inform user that once they merge the session start hook into their repo's default branch, all future sessions will use it.` / `(空行)`
+- nagi-studio/skills `80c8cae1ff` 8,675 B（111 行）
+  - 首：`# Nagi Skills` / `(空行)` / `**中文** · [English](./README.en.md)`
+  - 中：` ``` ` / `帮我更新 https://github.com/nagi-studio/skills 里的 skills` / ` ``` `
+  - 尾：` ``` ` / `(空行)` / `把仓库里的 skill 直接软链到各 agent 的全局 skills 目录，之后在仓库里 \`git pull\` 即可更新，不经过上面的更新命令。新增 skill 的约定见 [AGENTS.md](./AGENTS.md)。`
+- morluto/rea `5a98cfbe75` 13,836 B（239 行）
+  - 首：`<div align="center">` / `(空行)` / `<img src="docs/assets/rea-logo.png" alt="REA: Reverse Engineer Anything logo" width="200">`
+  - 中：`(空行)` / `Find how the PC-98 game spaces a ring of bullets and aims it at the player.` / `[Read the case study](https://rea.tools/showcase/th04/) ·`
+  - 尾：`output sharing restrictions. Cracked copies, stolen keys, unauthorized key` / `sharing, and bypassing license restrictions are not authorized. This guidance` / `does not amend MIT or third-party licenses.`
+- storytold/craft-anything `a348fd398b` 29,153 B（448 行）
+  - 首：`<p align="center">` / `  <a href="https://getartcraft.com/">` / `    <picture>`
+  - 中：` ``` ` / `(空行)` / `New projects go in \`Documents/Craft Anything\` (change it in Settings → General). Each project`
+  - 尾：`  <a href="https://getartcraft.com/"><img alt="ArtCraft" src="docs/brand/artcraft-mark.svg" width="28"></a><br>` / `  <sub>Made by the <a href="https://getartcraft.com/">ArtCraft</a> team and community.</sub>` / `</p>`
+- Balanov/uncut `e9864e42ee` 14,236 B（299 行）
+  - 首：`<div align="center">` / `  <img src="docs/readme/hero.png" alt="UNCUT — the lossless, headless coding agent harness. One static binary, four tools, zero silent context cuts." width="100%">` / `  <p><strong>Full context in. Complete results out. Explicit failure when the provider cuts.</strong></p>`
+  - 中：` ```sh` / `export UNCUT_BASE_URL="https://your-provider.example/api/v1"` / ` ``` `
+  - 尾：`## License` / `(空行)` / `MIT. Fork it, modify it, ship it. See [LICENSE](LICENSE).`
+- Dodaios/ste80-humanizer `0d6f7994a5`（上轮采样）14,837 B：本轮 404，未验证，首/中/尾未复取。
+- openai/codex-security `e038ad4fc4` 201,477 B（3,717 行，未读全文）
+  - 首：`# CLI and workflows` / `(空行)` / `The global installation provides both \`codex-security\` and its short alias \`cs\`.`
+  - 中：`Run \`gh auth login\`, then \`codex-security bulk-scan\` for interactive GitHub` / `selection. It lists repositories pushed in the last 90 days, excluding forks` / `and archives, asks where to save results, and saves the selection as \`repositories.csv\`.`
+  - 尾：`The service and dev shell must run with matching non-root numeric user and primary group IDs.` / `(空行)` / `Docker must be installed outside the current checkout and plan directory. Both actions use the CLI’s trusted executable resolver and filter repository-controlled PATH entries before starting Docker.`
+- agentes-chat/agentes-chat `c790d27bf2` 11,118 B（121 行）
+  - 首：`<p align="center">` / `  <a href="https://agentes.chat"><img src="apps/web/public/favicon.svg" alt="agentes.chat" width="96"></a>` / `</p>`
+  - 中：`  the phone, a public domain instead, upgrades and backups, and running it without Docker.` / `(空行)` / `Each organization adds its own model key (Claude, OpenAI, Gemini, DeepSeek, Kimi, Z.ai, MiniMax, Command Code or`
+  - 尾：`[Discussions](https://github.com/agentes-chat/agentes-chat/discussions). Bugs and feature requests` / `go in [issues](https://github.com/agentes-chat/agentes-chat/issues), and security reports through` / `[SECURITY.md](SECURITY.md). Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).`
+- EL4CTEO/shrink-anything `49383f36ca` 3,366 B（41 行）
+  - 首：`---` / `name: shrink-anything` / `description: Make a codebase smaller without changing what it does - remove dead code, dead files, unused dependencies and duplicated code in any mix of languages, keeping each cut only if the project`
+  - 中：`   Add \`--size dist\` (or a binary) to weigh a build output before and after.` / `   Or one shot: \`shrink-anything go --agent claude -- <check>\` (also \`codex\`, or any command that reads a prompt on stdin).` / `4. **The rest is yours**: read \`.shrink/TASK.md\` (or \`shrink-anything task\` / \`task --agent …\`).`
+  - 尾：`- Don't rewrite code for style. The goal is fewer lines doing the same thing, with the smallest diff.` / `- Don't use \`--aggressive\` on a library without asking: its public names are someone else's to call.` / `- Don't trust a cut the check can't see. If the project has no tests for an area, say so instead of deleting from it.`
+
 ## 按现行规范重写：README 补「是什么／从哪下」，规范提交号对齐（2026-12-08，规范 `d7ac4910b7`／`c84adc066e`）
 
 主人令「最后读一次规范再重写」。读后发现上一轮整轮都对着**旧版**规范交付，改两处。

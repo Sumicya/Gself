@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""清理本仓超量 artifact 与运行记录（规范「12 工作流格式」「13 产物」）。
+"""清理本仓超量 artifact 与运行记录（§12 出包 / 附录 B；§13 号源）。
 
 判据五条：命名、来源、重复当日号、号源口径、数量。
 artifact 全仓按 created_at 保留最新 5 个；运行记录每工作流按开始时间保留最新 5 条。
@@ -8,10 +8,10 @@ artifact 全仓按 created_at 保留最新 5 个；运行记录每工作流按�
 
 `CLEANUP_APPLY='true'` 才真删；`false` 只列计划（禁止拿预演当清理已做）。
 
-失败分级（规范「11 对外动作」）：403 打 `::warning::` 写明对象、端点、返回码后继续，不红 job；
+失败分级（§14 对外）：403 打 `::warning::` 写明对象、端点、返回码后继续，不红 job；
 403 以外的失败逐条点名并红 job。本仓不发版、不打 tag，所以没有 Release／tag 档。
 
-**不等（规范「10 等」，2026-11-21 删例外后）**：取消超限运行后不 `gh run watch`、不 sleep。
+**不等（§9 等）**：取消超限运行后不 `gh run watch`、不 sleep。
 取消是请求，完成是下一轮的事——下一轮扫描时它已是 completed，那时才删。
 删一个还在跑的运行，等于删掉别人正在看的日志和产物，所以本轮只取消、不删。
 """
@@ -221,7 +221,7 @@ for r, ws, why in drop_r:
         print(f"run={r['id']} 未删：其产物删除失败，禁止级联删除")
         continue
     if r["status"] != "completed":
-        # §10：只发取消，不等它停下来（不 watch、不 sleep）。下一轮再删。
+        # §9：只发取消，不等它停下来（不 watch、不 sleep）。下一轮再删。
         endpoint = f"repos/{REPO}/actions/runs/{r['id']}"
         print(f"  {'已取消' if APPLY else '将取消'} 超限运行 {r['id']}，滚动到下一轮再删")
         if APPLY:

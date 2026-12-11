@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """残留代码闸门：本地与 CI 同一个入口，非 0 不出包。
 
-判据（GLOBAL「12 清旧」）：
+判据（GLOBAL §11 清旧 / 附录 C）：
 
 1. 标识符只出现 1 次＝只有定义、没有调用点。主码与测试**分池**计数：主码里的名字只被测试
    调用也算残留（测试是调用方，不是用户）。
@@ -254,7 +254,7 @@ def scope_problems() -> tuple[list[str], int]:
             if missing:
                 problems.append(f'盲区清单 {kind} 的 {path or "?"} 缺字段 {"、".join(missing)}')
             if path and (ROOT / path).resolve() == ROOT:
-                # §12：path 可以指向目录，但不许指向仓根——那等于把全仓一次性洗白
+                # 附录 C：path 可以指向目录，但不许指向仓根——那等于把全仓一次性洗白
                 problems.append(f'盲区清单 {kind} 的 path 不许指向仓根：{path}')
             elif path and not (ROOT / path).exists():
                 problems.append(f'盲区清单已过期：{kind} 里点的 {path} 已不在仓里')
