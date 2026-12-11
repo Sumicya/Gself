@@ -1,3 +1,29 @@
+## 重构重写：拆分 Fixes / 统一限流闸 / 修 unfreeze 失败分支（2026-12-11，规范 `d7ac4910b7` / selfs `c84adc066e`）
+
+主人令「重构和重写」。按问题边界整份重写主源码结构（不改对外行为契约，不改包名/入口类/权限/作用域）。
+
+### 结构
+
+- `Fixes.kt`（473 行，混推送唤醒/通知保留/Oplus/解冻/限流状态）拆为 `PushWake.kt`（推送放行）、`NotifKeep.kt`（通知保留）、`Oplus.kt`（ColorOS/Oplus 与解冻）、`LogGate.kt`（限流闸纯函数+状态闸）。
+- `Hook.kt`：去掉单用 `typealias Fixes`，`install` 直接收 `Hook.() -> Unit`。
+- 测试：`WakeLogTest.kt` → `LogGateTest.kt`，补状态闸用例；`PushTest` 中的 `originArgIndex` 用例拆到 `GmsTest.kt`（按被测对象归位）。
+
+### 行为/性能
+
+- 限流闸统一为 `LogGate.hit()`（纯判据 `wakeLogAllowed`/`shouldAdvanceGate` 保留供测试）；通知保留热路径去掉重复读计数器的分叉。
+- `unfreeze` 失败分支修正：首探失败或签名不存在时标记不可用并静默退避（旧实现会重复扫描/重复打日志，与注释矛盾）；稳态路径去掉 `runCatching` 分配，改 `try/catch`。
+- 热路径无新增分配；Push 热路径零分配测试保留（`HotPathTest`）。
+
+### 数字（`wc -l`）
+
+- 主源码：805 行 / 6 文件 → 729 行 / 9 文件（-76 行）
+- 测试：383 行 / 4 文件 → 393 行 / 5 文件（+10 行，+1 用例）
+- 总计：1188 → 1122（-66）
+
+### 读证（§4，附录 A；沿用本会话 2026-12-11 +08:00 采样）
+
+生效规范：`Sumicya/selfs@c84adc066ef86c99d40cca1b00300b1b865c3b49`，`GLOBAL.md` blob `d7ac4910b77ec20e0cf0e283dd2afa5d54a62089`，10,322 B。附录 A 十份上游：ponytail(`c0e8ebd941`)、CL4R1T4S(`93a5847654`)、nagi-studio/skills(`80c8cae1ff`)、morluto/rea(`5a98cfbe75`)、storytold/craft-anything(`a348fd398b`)、Balanov/uncut(`e9864e42ee`)、Dodaios/ste80-humanizer(`0d6f7994a5` 上轮采样，本轮 404 未验证)、openai/codex-security(`e038ad4fc4`)、agentes-chat/agentes-chat(`c790d27bf2`)、EL4CTEO/shrink-anything(`49383f36ca`)。首/中/尾三行见上条“读规范、统一 CI”条目。
+
 ## 读规范、统一 CI（2026-12-11，规范 `d7ac4910b7` / selfs `c84adc066e`）
 
 主人令「读规范统一ci」。按 §2 取生效提交：`gh api repos/Sumicya/selfs/pulls --jq '[.[] | select(.state=="open")] | length'` = 0，无 open 规范 PR，取 `main` = `c84adc066ef86c99d40cca1b00300b1b865c3b49`；`GLOBAL.md` blob `d7ac4910b77ec20e0cf0e283dd2afa5d54a62089`，10,322 B（`wc -c` = 10322，与 README 采样值一致）。

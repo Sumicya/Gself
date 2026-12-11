@@ -8,29 +8,18 @@ import java.lang.reflect.Method
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Chain
 
-/** 一组挂载点：拿到 [Hook] 往里登记。 */
-typealias Fixes = Hook.() -> Unit
-
 /**
- * 全部基建就这一个类。
+ * Xposed hook 基建：按名字运行期查找 ROM 私有类/方法，找不到就跳过这一组。
  *
- * Hook 目标都是各家 ROM 的私有类，签名编译期不可知，所以只能按名字运行期查找——
- * 这是 ROM 逼出来的复杂度，留着。其余一切抽象都删了：模块基类、静态实例表、
- * 就绪握手、SDK_INT 版本候选表、签名解析器、before/after 两套拦截原语。
- *
- * 拦截只有一个原语 [hook]：要不要调 `chain.proceed()`、调完之后改不改返回值，
- * 都由 lambda 自己决定。要「原方法照跑再改结果」就自己先 `proceed()`：
- * `hook(m) { chain -> val r = chain.proceed(); if (推送) false else r }`
- *
- * 两条规矩：
- * - 类/方法查不到 = 这台设备没这个 ROM 特性，[install] 记一条 `hook skip` 就跳过；
- * - 拦截器自己抛的异常不吞，交给框架（module.prop 的 protective 模式）。
+ * 拦截只有一个原语 [hook]：是否调 `chain.proceed()`、是否改返回值，都由 lambda 决定。
+ * 类/方法查不到 = 这台设备没这个 ROM 特性，[install] 记一条 `hook skip` 就跳过；
+ * 拦截器自己抛的异常不吞，交给框架（module.prop 的 protective 模式）。
  */
 class Hook(val api: XposedInterface, val loader: ClassLoader) {
 
     /** 登记一组挂载点；组内任何一处失败只影响这一组。返回这一组是否整组装上。 */
-    fun install(name: String, fixes: Fixes): Boolean = try {
-        fixes()
+    fun install(name: String, block: Hook.() -> Unit): Boolean = try {
+        block()
         true
     } catch (t: Throwable) {
         trace("hook skip $name: $t")
