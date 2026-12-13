@@ -12,7 +12,7 @@ LSPosed 纯 Hook 模块（Android 16+ / API 36，bootloader 已解锁），把 G
 | 通行密钥 | 不限特权浏览器 |
 | Gboard | 剪贴板不限条数 |
 
-无界面、无配置、不写文件——装上、勾作用域、重启。只在一台 Android 16 / ColorOS 真机上验证过；别的 ROM 上各挂载点独立 `hook skip`，推送之外的组可能不生效。通行密钥与 Gboard 剪贴板靠 DexKit 按字符串定位，宿主改版后可能定位失败（不影响推送）。许可 GPL-3.0-or-later，见 `LICENSE`（随 APK 附 `assets/LICENSE`）。
+无界面、无配置、不写文件——装上、勾作用域、重启。只在一台 Android 16 / ColorOS 真机上验证过；别的 ROM 上各挂载点独立 `hook skip`，推送之外的组可能不生效。通行密钥与 Gboard 剪贴板靠 DexKit 按字符串定位，宿主改版后可能定位失败（不影响推送）。许可 GPL-3.0-or-later，见 `LICENSE`（随 APK 附 `assets/LICENSE`）。本仓维护规范以 [Sumicya/selfs 的 GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md) 为准。
 
 ## 从哪下
 
