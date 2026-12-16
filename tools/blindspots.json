@@ -53,6 +53,11 @@
       "path": "app/src/main/kotlin/sumicya/gself/Gboard.kt",
       "why": "Gboard 私有剪贴板实现随应用版本变化",
       "limit": "DexKit 与固定 query 签名不匹配时会安全跳过，需用实际剪贴板历史验证数量和保留时间"
+    },
+    {
+      "path": "app/src/main/kotlin/sumicya/gself/PushWake.kt",
+      "why": "Android 17 的 BroadcastController / AMS 调用链与 ProcessRecord UID 仍需在 ColorOS 17 目标设备复验；此前设备日志属于旧版 AMS 多重 Hook",
+      "limit": "AOSP Android 16 源码确认 BroadcastController.broadcastIntentLocked 的 callerApp 与 Intent 参数位置；CI 只能验证纯判据和构建，真实 GMS FCM 与 ColorOS 解冻必须真机验收"
     }
   ]
 }

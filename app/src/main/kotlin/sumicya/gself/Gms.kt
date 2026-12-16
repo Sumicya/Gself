@@ -17,16 +17,23 @@ internal object PasskeyHook {
         DexKitLibrary.load()
 
         val resolver = DexKitBridge.create(apkPath).use { bridge ->
-            val matches = bridge.findMethod(
+            fun find(vararg strings: String) = bridge.findMethod(
                 FindMethod.create().matcher(
                     MethodMatcher.create()
                         .returnType(String::class.java)
                         .paramTypes(String::class.java)
-                        .usingStrings("privilegedAllowlist", "apps", "cert_fingerprint_sha256"),
+                        .usingStrings(*strings),
                 ),
+            )
+            val matches = preferPrimaryDexCandidates(
+                find("privilegedAllowlist", "apps", "cert_fingerprint_sha256"),
+                find("privilegedAllowlist", "privilegedAllowlist must be formatted properly"),
             )
             check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}，拒绝猜测" }
             matches.single().getMethodInstance(runtime.loader).apply { isAccessible = true }
+        }
+        check(!java.lang.reflect.Modifier.isStatic(resolver.modifiers)) {
+            "允许列表来源解析器不是实例方法，无法关联 origin"
         }
 
         val constructors = resolver.declaringClass.declaredConstructors.mapNotNull { constructor ->
@@ -58,7 +65,7 @@ internal object PasskeyHook {
     }
 }
 
-internal fun originArgIndex(parameterTypes: Array<Class<*>>): Int {
+internal fun originArgIndex(parameterTypes: Array<out Class<*>>): Int {
     if (parameterTypes.firstOrNull() != String::class.java) return -1
     val candidates = parameterTypes.indices.filter { it > 0 && parameterTypes[it] == String::class.java }
     return candidates.singleOrNull() ?: -1
@@ -74,3 +81,6 @@ internal object DexKitLibrary {
         loaded = true
     }
 }
+
+internal fun <T> preferPrimaryDexCandidates(primary: List<T>, fallback: List<T>): List<T> =
+    if (primary.isEmpty()) fallback else primary

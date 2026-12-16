@@ -40,6 +40,33 @@ jobs:
       - name: 授予 gradlew 执行权限
         run: chmod +x gradlew
 
+      - name: 读取重构前后 Kotlin 行数
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          {
+            echo "基线：$(git rev-parse origin/main)"
+            old_total=0
+            new_total=0
+            files=(app/src/main/kotlin/sumicya/gself/*.kt app/src/test/kotlin/sumicya/gself/*.kt)
+            for file in "${files[@]}"; do
+              if git cat-file -e "origin/main:$file" 2>/dev/null; then
+                old=$(git show "origin/main:$file" | wc -l)
+              else
+                old=0
+              fi
+              new=$(wc -l < "$file")
+              printf '%-72s before=%-5s after=%-5s delta=%+d\n' "$file" "$old" "$new" "$((new - old))"
+              old_total=$((old_total + old))
+              new_total=$((new_total + new))
+            done
+            printf 'Kotlin total before=%s after=%s delta=%+d\n' "$old_total" "$new_total" "$((new_total - old_total))"
+            old_tests=$(git grep -h '^[[:space:]]*@Test' origin/main -- app/src/test/kotlin | wc -l || true)
+            new_tests=$(grep -R -h '^[[:space:]]*@Test' app/src/test/kotlin | wc -l)
+            printf 'JUnit tests before=%s after=%s delta=%+d\n' "$old_tests" "$new_tests" "$((new_tests - old_tests))"
+          } | tee line-counts.txt
+          cat line-counts.txt >> "$GITHUB_STEP_SUMMARY"
+
       - name: 扫残留死码与零用导入
         run: python3 tools/deadcode.py
 

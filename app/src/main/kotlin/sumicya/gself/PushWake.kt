@@ -9,7 +9,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AMS = "com.android.server.am.ActivityManagerService"
 private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastController"
-private const val GOOGLE_RESTRICT_CHANGE = "oplus.intent.action.google_restrict_change"
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
 private data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
@@ -19,107 +18,165 @@ private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = Collections.synchronizedMap(WeakHashMap<Intent, Boolean>())
 
 internal fun HookRuntime.installBroadcastHooks() {
-    val descriptors = LinkedHashMap<Method, BroadcastTarget>()
-
-    val ams = runCatching { type(AMS) }.getOrNull()
-    if (ams != null) {
-        for (name in listOf("broadcastIntent", "broadcastIntentWithFeature", "broadcastIntentLocked")) {
-            for (target in methods(ams, name)) {
-                val names = target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
-                val intentIndex = intentParameterIndex(target.parameterTypes, names) ?: continue
-                val processIndex = target.parameterTypes.indexOfFirst {
-                    it.name == "com.android.server.am.ProcessRecord"
-                }.takeIf { it >= 0 }
-                if (name == "broadcastIntentLocked" && processIndex == null) continue
-                descriptors[target] = BroadcastTarget(intentIndex, processIndex)
+    fun installTargets(targets: LinkedHashMap<Method, BroadcastTarget>) {
+        hookAll(targets.keys) { executable, chain ->
+            val target = targets[executable as Method]!!
+            val intent = chain.args.getOrNull(target.intentIndex) as? Intent
+            val action = intent?.action
+            val isPushAction = Push.isPush(action)
+            val isRestrictionAction = action == GOOGLE_RESTRICT_CHANGE_ACTION
+            if (intent == null || (!isPushAction && !isRestrictionAction)) {
+                chain.proceed()
+            } else {
+                val callerUid = if (target.processIndex != null) {
+                    val caller = chain.args.getOrNull(target.processIndex)
+                    caller?.let { runCatching { field(it.javaClass, "uid").getInt(it) }.getOrNull() }
+                } else {
+                    Binder.getCallingUid()
+                }
+                val intentTarget = if (isPushAction) Push.targetOf(intent) else null
+                val trustedFcm = isPushAction && Push.isTrustedFcm(
+                    callerUid, OplusRuntime.gmsAppId(), action, intentTarget,
+                )
+                val trustedBattery = isRestrictionAction && Push.shouldClearGoogleRestriction(
+                    callerUid, OplusRuntime.batteryUid(), action,
+                    intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
+                )
+                val first = (trustedFcm || trustedBattery) && synchronized(activeIntents) {
+                    if (activeIntents.containsKey(intent)) false else {
+                        activeIntents[intent] = true
+                        true
+                    }
+                }
+                try {
+                    if (first) {
+                        if (trustedFcm) {
+                            val packageName = intentTarget!!
+                            if (Push.needsFlag(action, intent.flags)) {
+                                intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                            }
+                            OplusRuntime.unfreeze(packageName)
+                            if (firstWakeLogged.compareAndSet(false, true)) {
+                                bootLog(api, "FCM 首次放行：$packageName（$action）")
+                            }
+                            if (wakeGate.hit() > 0) eventLog("FCM wake：$packageName（$action）")
+                        } else {
+                            intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
+                            eventLog("ColorOS Google 限制广播已清除")
+                        }
+                    }
+                    chain.proceed()
+                } finally {
+                    if (first) synchronized(activeIntents) { activeIntents.remove(intent) }
+                }
             }
         }
+    }
+
+    fun amsFallback(): Pair<String, LinkedHashMap<Method, BroadcastTarget>> {
+        val ams = type(AMS)
+        val publicTargets = findBroadcastTargets(
+            methods(ams, "broadcastIntent") + methods(ams, "broadcastIntentWithFeature"),
+            requireProcessRecord = false,
+        )
+        if (publicTargets.isNotEmpty()) return "AMS Binder" to publicTargets
+        return "AMS locked fallback" to findBroadcastTargets(
+            methods(ams, "broadcastIntentLocked"),
+            requireProcessRecord = true,
+        )
     }
 
     val controller = runCatching { type(BROADCAST_CONTROLLER) }.getOrNull()
-    if (controller != null) {
-        for (target in methods(controller, "broadcastIntentLocked")) {
-            val names = target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
-            val intentIndex = intentParameterIndex(target.parameterTypes, names) ?: continue
-            val processIndex = target.parameterTypes.indexOfFirst {
-                it.name == "com.android.server.am.ProcessRecord"
-            }.takeIf { it >= 0 } ?: continue
-            descriptors[target] = BroadcastTarget(intentIndex, processIndex)
-        }
-    }
+    val controllerTargets = controller?.let {
+        findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
+    } ?: LinkedHashMap()
 
-    check(descriptors.isNotEmpty()) { "AMS/BroadcastController 没有可识别的广播入口" }
-    hookAll(descriptors.keys) { executable, chain ->
-        val target = descriptors[executable as Method]!!
-        val intent = chain.args.getOrNull(target.intentIndex) as? Intent
-        if (intent == null) {
-            chain.proceed()
-        } else {
-            val callerUid = if (target.processIndex != null) {
-                val caller = chain.args.getOrNull(target.processIndex)
-                caller?.let { runCatching { field(it.javaClass, "uid").getInt(it) }.getOrNull() }
-            } else {
-                Binder.getCallingUid()
-            }
-            val trustedGms = callerUid != null && OplusRuntime.isGmsUid(callerUid)
-            val trustedBattery = callerUid != null && OplusRuntime.isBatteryUid(callerUid)
-            val shouldProcess = (trustedGms && Push.isPush(intent.action) && Push.targetOf(intent) != null) ||
-                (trustedBattery && intent.action == GOOGLE_RESTRICT_CHANGE &&
-                    intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false))
-            val first = shouldProcess && synchronized(activeIntents) {
-                if (activeIntents.containsKey(intent)) false else {
-                    activeIntents[intent] = true
-                    true
-                }
-            }
-            try {
-                if (first) {
-                    if (trustedGms) {
-                        val packageName = Push.targetOf(intent)!!
-                        if (Push.needsFlag(intent.action, intent.flags)) {
-                            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-                        }
-                        OplusRuntime.unfreeze(packageName)
-                        if (firstWakeLogged.compareAndSet(false, true)) {
-                            bootLog(api, "FCM 首次放行：$packageName（${intent.action}）")
-                        }
-                        if (wakeGate.hit() > 0) eventLog("FCM wake：$packageName（${intent.action}）")
-                    } else {
-                        intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
-                        eventLog("ColorOS Google 限制广播已清除")
-                    }
-                }
-                chain.proceed()
-            } finally {
-                if (first) synchronized(activeIntents) { activeIntents.remove(intent) }
-            }
+    val source: String
+    val hookCount: Int
+    if (controllerTargets.isNotEmpty()) {
+        try {
+            installTargets(controllerTargets)
+            source = "BroadcastController"
+            hookCount = controllerTargets.size
+        } catch (error: Throwable) {
+            if (error is VirtualMachineError || error is ThreadDeath) throw error
+            bootError(api, "BroadcastController 挂载，回退 AMS", error)
+            val fallback = amsFallback()
+            requireBroadcastHookCount(fallback.second.size)
+            installTargets(fallback.second)
+            source = fallback.first
+            hookCount = fallback.second.size
         }
+    } else {
+        val fallback = amsFallback()
+        requireBroadcastHookCount(fallback.second.size)
+        installTargets(fallback.second)
+        source = fallback.first
+        hookCount = fallback.second.size
     }
-    bootLog(api, "AMS/BroadcastController 广播入口已挂载：${descriptors.size} 个方法")
+    bootLog(api, "广播入口：$source，已挂载 $hookCount 个方法")
+}
+
+private fun findBroadcastTargets(
+    methods: List<Method>,
+    requireProcessRecord: Boolean,
+): LinkedHashMap<Method, BroadcastTarget> {
+    val result = LinkedHashMap<Method, BroadcastTarget>()
+    for (target in methods) {
+        val names = target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
+        val intentIndex = intentParameterIndex(target.parameterTypes, names) ?: continue
+        val processIndex = target.parameterTypes.indexOfFirst {
+            it.name == "com.android.server.am.ProcessRecord"
+        }.takeIf { it >= 0 }
+        if (requireProcessRecord && processIndex == null) continue
+        result[target] = BroadcastTarget(intentIndex, processIndex)
+    }
+    return result
+}
+
+internal fun requireBroadcastHookCount(count: Int): Int {
+    check(count > 0) { "AMS/BroadcastController 没有可识别的广播入口" }
+    return count
 }
 
 internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolean {
     var intent: Intent? = null
+    var broadcastRecord: Any? = null
+    for (arg in args) {
+        if (arg is Intent) intent = arg
+        if (arg != null && arg.javaClass.name == "com.android.server.am.BroadcastRecord") {
+            broadcastRecord = arg
+        }
+    }
+    if (intent == null && broadcastRecord != null) {
+        intent = runCatching {
+            runtime.field(broadcastRecord.javaClass, "intent").get(broadcastRecord) as? Intent
+        }.getOrNull()
+    }
+    val action = intent?.action
+    if (!Push.isPush(action)) return false
+    val target = Push.targetOf(intent)
+    if (target == null) return false
+
     var uid: Int? = null
     for (arg in args) {
         if (arg == null) continue
-        if (arg is Intent) intent = arg
         if (arg.javaClass.name == "com.android.server.am.ProcessRecord") {
             uid = runCatching { runtime.field(arg.javaClass, "uid").getInt(arg) }.getOrNull()
         }
-        if (arg.javaClass.name == "com.android.server.am.BroadcastRecord") {
-            if (intent == null) {
-                intent = runCatching { runtime.field(arg.javaClass, "intent").get(arg) as? Intent }.getOrNull()
-            }
-            val caller = runCatching { runtime.field(arg.javaClass, "callerApp").get(arg) }.getOrNull()
+        if (arg === broadcastRecord && broadcastRecord != null) {
+            val caller = runCatching {
+                runtime.field(broadcastRecord.javaClass, "callerApp").get(broadcastRecord)
+            }.getOrNull()
             if (caller != null) {
                 uid = runCatching { runtime.field(caller.javaClass, "uid").getInt(caller) }.getOrNull()
             }
             if (uid == null) {
-                uid = runCatching { runtime.field(arg.javaClass, "callingUid").getInt(arg) }.getOrNull()
+                uid = runCatching {
+                    runtime.field(broadcastRecord.javaClass, "callingUid").getInt(broadcastRecord)
+                }.getOrNull()
             }
         }
     }
-    return intent != null && Push.isPush(intent.action) &&
-        Push.targetOf(intent) != null && uid != null && OplusRuntime.isGmsUid(uid)
+    return Push.isTrustedFcm(uid, OplusRuntime.gmsAppId(), action, target)
 }

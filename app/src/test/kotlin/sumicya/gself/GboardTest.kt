@@ -16,6 +16,7 @@ class GboardTest {
         )
         val forwarded = rewriteClipboardQueryArgs(original)!!
         assertEquals("timestamp DESC limit 10", forwarded[4])
+        assertNotSame(original, forwarded)
         assertNotSame(originalSelectionArgs, forwarded[3])
         assertArrayEquals(arrayOf("query", Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
         assertArrayEquals(arrayOf("query", "123"), originalSelectionArgs)
@@ -45,6 +46,12 @@ class GboardTest {
     @Test
     fun handlesEscapedSqlQuotesWhenCountingPlaceholders() {
         val sql = "title = 'it''s ?' AND kind = ? AND timestamp >= ?"
+        assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
+    }
+
+    @Test
+    fun countsOnlyPlaceholdersBeforeTheTimestampPredicate() {
+        val sql = "kind = ? AND timestamp >= ? AND title = ?"
         assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
     }
 }

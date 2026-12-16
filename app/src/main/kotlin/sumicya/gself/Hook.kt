@@ -5,8 +5,13 @@ import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "Gself"
+
+private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
+    override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
+}
 
 internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     fun install(name: String, block: HookRuntime.() -> Unit): Boolean = try {
@@ -31,11 +36,13 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     }
 
     fun field(owner: Class<*>, name: String): Field {
+        val cache = reflectedFields.get(owner)
+        cache[name]?.let { return it }
         var current: Class<*>? = owner
         while (current != null) {
             current.declaredFields.firstOrNull { it.name == name }?.let {
                 it.isAccessible = true
-                return it
+                return cache.putIfAbsent(name, it) ?: it
             }
             current = current.superclass
         }
@@ -84,13 +91,4 @@ internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<Strin
         candidates.size == 1 -> candidates.single()
         else -> null
     }
-}
-
-internal fun namedOrTypedIndex(
-    types: Array<out Class<*>>, names: Array<String?>, name: String, type: Class<*>, fallback: Int? = null,
-): Int? {
-    val named = types.indices.filter { types[it] == type && names.getOrNull(it) == name }
-    if (named.size == 1) return named.single()
-    if (named.size > 1) return null
-    return fallback?.takeIf { types.getOrNull(it) == type }
 }

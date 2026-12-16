@@ -19,6 +19,8 @@ internal fun HookRuntime.installNotificationHook() {
         target.parameterTypes,
         target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray(),
     ) ?: error("cancelAllNotificationsInt 缺少 reason 参数")
+    val packageIndex = notificationPackageIndex(target.parameterTypes)
+        ?: error("cancelAllNotificationsInt 缺少 package 参数")
 
     hook(target) { chain ->
         val args = chain.args
@@ -26,9 +28,14 @@ internal fun HookRuntime.installNotificationHook() {
         if (reason != NotificationListenerService.REASON_PACKAGE_CHANGED) {
             chain.proceed()
         } else {
-            val packageName = args.firstOrNull { it is String } as? String
+            val packageName = args.getOrNull(packageIndex) as? String
+            OplusRuntime.invalidatePackageUid(packageName)
             val n = keepGate.hit()
-            if (n > 0) eventLog("keep notification：$packageName（累计 ${keepGate.total()} 次）")
+            if (n > 0) {
+                val message = "keep notification：$packageName（累计 ${keepGate.total()} 次）"
+                eventLog(message)
+                bootLog(api, message)
+            }
             null
         }
     }
@@ -42,3 +49,6 @@ internal fun notificationReasonIndex(
         parameterTypes[it] == intType && parameterNames.getOrNull(it) == "reason"
     } ?: parameterTypes.indices.lastOrNull { parameterTypes[it] == intType }
 }
+
+internal fun notificationPackageIndex(parameterTypes: Array<out Class<*>>): Int? =
+    parameterTypes.indices.firstOrNull { parameterTypes[it] == String::class.java }

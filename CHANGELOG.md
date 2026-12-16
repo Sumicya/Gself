@@ -1,3 +1,39 @@
+## 完整重写第二轮：收紧广播热路径并恢复测试覆盖（2026-12-16）
+
+### 需求记录与四问
+- **需求**：用户明确禁止以最小改动为目标，并授权完整重写 Gself。继续重构核心，不把上一轮未通过 CI 的提交当作完成。
+- **顶尖实践还会补什么**：系统广播 Hook 是全局热路径，必须在读取 Binder UID、PackageManager、Intent 目标或反射字段之前按 action 快速筛除绝大多数无关广播；身份校验必须同时约束 GMS UID、FCM action 和显式目标；ROM 私有方法必须精确匹配并在歧义时 fail-closed。
+- **原始材料**：现行规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`，GLOBAL.md blob `e9cb261d964362e61de09e1241b045808295aa1f`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`；libxposed API 102；AOSP AMS/NMS；原始上游 `kooritea/fcmfix@e5ba88a668b4b4999bbbd39eefd9236749ed2370`；设备旧版本日志；当前分支完整源码与 Actions 失败日志。
+### 附录 A 上游读证
+- DietrichGebert/ponytail：`c01848810e995f356b91dfcf5d1d24fa8c5dda67`（Ponytail Ultra）。
+- elder-plinius/CL4R1T4S：`93a5847654`；nagi-studio/skills：`80c8cae1ff`；morluto/rea：`5a98cfbe75`；storytold/craft-anything：`a348fd398b`；Balanov/uncut：`e9864e42ee`；Dodaios/ste80-humanizer：`0d6f7994a5`；openai/codex-security：`e038ad4fc4`；agentes-chat/agentes-chat：`c790d27bf2`；EL4CTEO/shrink-anything：`49383f36ca`。
+
+- **方法与工具**：不回退到局部补丁；重新审查广播入口、反射定位、UID 来源、缓存生命周期、热路径分配、Hook 回滚、测试和真机探针。GitHub Actions 执行死代码闸门、规范闸门、JUnit、APK 构建与 APK 检查。
+- **外部判据**：测试方法数从原始基线 29 增至 46；所有纯判据可由 JVM 测试覆盖；无死代码；完整 CI 成功；真机再以真实 GMS FCM、Gboard 剪贴板和通行密钥流程分别验收。
+
+### 本轮完整重构
+- `Push.kt`：集中 FCM action、显式目标冲突、跨 Android 用户 GMS appId、代理旁路和 ColorOS 限制广播的纯判据。代理旁路必须同时满足可信 UID、推送 action、Intent 目标与 ROM 目标一致。
+- `PushWake.kt`：在全局广播链最前面先按 action 快速筛选；普通广播不读取 Binder UID、PackageManager、Intent extras 或目标包名。优先只挂 AOSP `BroadcastController.broadcastIntentLocked`（Intent 唯一定位、ProcessRecord UID）；该入口候选无法挂载时回退 AMS Binder 公共入口，最后才尝试 AMS locked 入口。同一 Intent 的嵌套调用只解冻一次；零挂载点明确安装失败。Android 16 AOSP 读证：`aosp-mirror/platform_frameworks_base@99b01a65cc4c104933788b3143285ab6bae65827`；BroadcastController blob `afd639d6c8c5437cfcb15ab8b9ad7c81c09799f3`，方法签名 792–801 行；Binder 身份清除后调用该方法 738–745 行，因此核心入口必须取 `callerApp.uid`，不能在内部方法使用 `Binder.getCallingUid()`。
+- `Oplus.kt`：解冻签名按精确 3/4 参数类型选择，四参优先，歧义拒绝；目标包 UID 使用 64 项有界缓存，并在 reason=5 包变化时失效，避免每条 FCM 都调用 PackageManager，也避免卸载重装后沿用旧 UID；复用空 WorkSource，避免每次解冻分配新对象。系统 Context 获取失败时允许后续重试；Google 防火墙只在拒绝规则路径读取策略，且缓存仅在数据成功解析后建立。
+- `Hook.kt`：移除无调用的 `namedOrTypedIndex`；反射字段用 ClassValue 按实际 Class 缓存，避免广播热路径重复扫描字段；Hook 批量安装失败时回滚已安装句柄。
+- `Gms.kt`：origin 解析器必须是实例方法；优先使用三字符串 DexKit 匹配，只有主匹配为空才尝试兼容回退；候选歧义时 fail-closed；Hook 事务失败会回滚；弱引用保存来源值；参数类型使用协变只读数组。
+- `NotifKeep.kt`：保留 reason=5 策略；按签名定位第一个 String package 槽（不会因 pkg=null 误读 channelId），并同步失效该包 UID 缓存；事件日志受闸门限流，并进入 LSPosed 持久模块日志。
+- `README.md`、`docs/probe.md`：重写手机端验收步骤，明确普通 Termux 无权读取日志时要用 `su -c`；区分 Hook 安装证据与真实行为证据；明确不能用 shell UID 的 `am broadcast` 冒充 GMS FCM。
+- `tools/blindspots.json`：记录 Android 17 AMS/BroadcastController 调用身份链仍需目标设备验证的边界。
+
+### 测试覆盖
+- 原始基线 29 项；本轮 46 项。新增/强化目标包冲突、代理旁路身份、FCM 三条件合取、ColorOS 电池 UID、零广播挂载点、Oplus 解冻 3/4 参签名选择、DexKit 主/回退候选优先级、SQL 字面量问号、通知 reason 与 package 参数槽、热路径分配检查。
+- 保留原有 Gboard、GMS、Google 防火墙、HotPath、LogGate、通知和推送测试类别；没有删除测试类。上一轮改写中被弱化的代理判据和通知 reason 值断言已恢复为可区分错误实现的测试。
+- `HotPathTest` 对 8 个纯判据执行 320,000 次调用，输出分配字节数，并以真实分配阳性对照确认计量器工作；阈值仍为不超过 8,192 B。
+- `tools/deadcode.py` 不放宽、不豁免；上一轮失败项 `namedOrTypedIndex` 已从实现中删除，而不是改扫描器。
+
+### 前序失败记录与当前验收状态
+- Actions `49783004295`：死代码闸门报告两个仅测试引用项，后续步骤未执行。
+- Actions `49783211307`：主源码编译通过，测试编译因 Kotlin 数组不变性失败；后续提交已把参数类型改为 `Array<out Class<*>>`。
+- Actions `49783586410`：死代码闸门报告 `namedOrTypedIndex` 无调用；本轮删除该声明。
+- 本轮代码、测试和文档的最终提交 SHA 与 Actions 结果待写入下一条验收记录。当前没有声称 CI 通过，也没有声称完整重写版已在 Android 17 真机验证。
+- 旧版设备日志曾证明 system_server 广播入口、FCM RECEIVE 和 ColorOS unfreeze 路径触发；该证据不外推到本轮重写版。
+
 ## 修正：补齐 AMS 公共广播入口并修正测试类型（2026-12-16）
 
 ### 需求记录与四问
