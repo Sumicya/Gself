@@ -1,3 +1,20 @@
+## 安全：固定 Gself GitHub Actions 依赖提交（2026-12-16）
+
+### 原因与影响
+- 原工作流使用 `actions/checkout@v7`、`actions/setup-java@v6`、`actions/upload-artifact@v7` 可变标签；标签若被移动，同一仓库提交可能在不同时间执行不同代码。
+- 现固定到官方版本标签对应的完整提交：checkout `3d3c42e5aac5ba805825da76410c181273ba90b1`、setup-java `d1374f8ac74474200d16ef8ecee22c7ae7a51880`、upload-artifact `cf430e030ddbb5b0abf93d22962f4752f3646cd9`。版本不变，构建步骤、权限、缓存、产物保留和清理策略均不变。
+- 影响范围仅为 `.github/workflows/build.yml` 的 action 来源固定；不改 APK 内容、应用代码、版本算法或发布行为。
+
+### 测试与回滚
+- 已通过 GitHub 官方 tag ref 与 annotated tag 元数据核对每个 SHA 对应的 v7/v6 标签。
+- 推送后由现有工作流完整执行规范自检、死代码扫描、单元测试、APK 构建与 APK 检查；结果待本轮 Actions 返回。
+- 回滚：`git revert <本提交 SHA>`，恢复原标签引用；不需要强推。
+- 行数（`wc -l` 口径）：workflow 112 行（改前 112 行）；仅替换 4 处引用并加版本注释，无新增步骤。
+
+### 规范读证
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 修正：Gboard 查询选择条件的空安全编译错误（2026-12-16）
 
 ### 原因与影响
