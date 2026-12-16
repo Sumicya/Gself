@@ -10,6 +10,7 @@
 ### 修正
 - `Push.kt`：`isTrustedGmsUid` 不再在每次广播判断中构造 Kotlin `IntRange`；改为 `gmsAppId >= 0 && gmsAppId < ANDROID_USER_RANGE`。
 - 不改变 UID 认证范围，不绕过 GMS 身份验证，不降低性能阈值。
+- `HotPathTest` 将 `isPush`、`needsFlag`、`isTrustedGmsUid`、`shouldBypassProxy` 分组独立测量，每组 80,000 次调用；循环改用 while，避免测试循环自身的 Range/Iterator 影响测量。
 
 ### 附录 A 上游读证
 - DietrichGebert/ponytail：`c01848810e995f356b91dfcf5d1d24fa8c5dda67`（Ponytail Ultra）。
