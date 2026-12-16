@@ -1,3 +1,21 @@
+## 修复：Gboard 查询参数通过 proceed 副本传递（2026-12-16）
+
+### 原因与影响
+- 原 `Gboard.kt` 直接执行 `chain.args[4] = ...`。libxposed API 102 明确规定 `Chain.getArgs()` 返回不可变列表，修改它会在命中剪贴板查询时抛出 `UnsupportedOperationException`，使这条查询链失败。
+- 现在通过 `rewriteClipboardQueryArgs` 构造独立参数数组，再调用 `chain.proceed(Object[])`；需要改写的 `selectionArgs` 也先复制，避免污染调用方传入的原数组。参数不匹配时原样 `proceed()`，占位符索引越界时跳过该项改写，不抛异常。
+- 影响仅限 Gboard 剪贴板查询的时间下限与结果条数；不改变剪贴板存储、其他 Gboard 功能或 system_server 路径。只有确实需要改写的查询才分配参数副本。
+
+### 测试与回滚
+- 新增测试覆盖参数副本、原参数与原 selectionArgs 不被修改、未匹配查询原样通过，以及 selectionArgs 索引不匹配时不越界。
+- 执行 `./gradlew test`；推送后由现有 Actions 完成规范检查、死代码扫描、测试、APK 构建与 APK 检查。
+- 回滚：在本分支对本提交执行 `git revert <本提交 SHA>`，再按同一测试链复验；不需要强推。
+- 行数（`wc -l` 口径）：Gboard 89 行（改前 66 行）；新增 GboardTest 46 行。增加的代码用于遵守 API 参数不可变契约并固定边界行为。
+
+### 规范读证
+- libxposed API 102 文档明确说明 `Chain.getArgs()` 不可变，参数修改必须通过 `proceed(Object[])`：https://libxposed.github.io/api/io/github/libxposed/api/XposedInterface.Chain.html
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 修复：通知取消原因按签名定位，避免误拦（2026-12-16）
 
 ### 原因与影响

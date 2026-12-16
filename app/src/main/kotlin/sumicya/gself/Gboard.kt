@@ -26,16 +26,8 @@ fun Hook.gboardFixes() {
             Array<String>::class.java, String::class.java,
         )
         hook(query) { chain ->
-            val selection = chain.args[2] as? String
-            val selectionArgs = chain.args[3] as? Array<String>
-            val idx = selection?.indexOf("timestamp >= ?") ?: -1
-            if (idx != -1 && selection != null && selectionArgs != null) {
-                var placeholders = 0
-                for (i in 0 until idx) if (selection[i] == '?') placeholders++
-                selectionArgs[placeholders] = CLIP_TIME_FLOOR.toString()
-            }
-            if (chain.args[4] == "timestamp DESC limit 5") chain.args[4] = "timestamp DESC limit $CLIP_NUM"
-            chain.proceed()
+            val forwarded = rewriteClipboardQueryArgs(chain.args)
+            if (forwarded == null) chain.proceed() else chain.proceed(forwarded)
         }
     }.onFailure { trace("Gboard query hook 跳过：$it") }
 
@@ -63,4 +55,35 @@ fun Hook.gboardFixes() {
             trace("Gboard 剪贴板：未定位到 readConfig，跳过")
         }
     }
+}
+
+
+/**
+ * Chain.args is immutable. Build a separate argument array for proceed(Object[]) and copy
+ * selectionArgs so the caller's original query state is not mutated.
+ */
+internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
+    if (args.size < 5) return null
+    val forwarded = args.toTypedArray()
+    var changed = false
+
+    val selection = args[2] as? String
+    val selectionArgs = args[3] as? Array<String>
+    val marker = selection?.indexOf("timestamp >= ?") ?: -1
+    if (marker >= 0 && selectionArgs != null) {
+        var placeholders = 0
+        for (i in 0 until marker) if (selection[i] == '?') placeholders++
+        if (placeholders in selectionArgs.indices) {
+            val copy = selectionArgs.copyOf()
+            copy[placeholders] = CLIP_TIME_FLOOR.toString()
+            forwarded[3] = copy
+            changed = true
+        }
+    }
+
+    if (args[4] == "timestamp DESC limit 5") {
+        forwarded[4] = "timestamp DESC limit $CLIP_NUM"
+        changed = true
+    }
+    return if (changed) forwarded else null
 }
