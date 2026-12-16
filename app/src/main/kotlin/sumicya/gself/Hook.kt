@@ -76,7 +76,7 @@ internal fun eventLog(message: String) {
     Log.d(TAG, message)
 }
 
-internal fun intentParameterIndex(types: Array<Class<*>>, names: Array<String?>): Int? {
+internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
     val candidates = types.indices.filter { types[it].name == "android.content.Intent" }
     val named = candidates.filter { names.getOrNull(it) == "intent" }
     return when {
@@ -87,7 +87,7 @@ internal fun intentParameterIndex(types: Array<Class<*>>, names: Array<String?>)
 }
 
 internal fun namedOrTypedIndex(
-    types: Array<Class<*>>, names: Array<String?>, name: String, type: Class<*>, fallback: Int? = null,
+    types: Array<out Class<*>>, names: Array<String?>, name: String, type: Class<*>, fallback: Int? = null,
 ): Int? {
     val named = types.indices.filter { types[it] == type && names.getOrNull(it) == name }
     if (named.size == 1) return named.single()

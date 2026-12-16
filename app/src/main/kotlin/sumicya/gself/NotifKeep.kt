@@ -35,7 +35,7 @@ internal fun HookRuntime.installNotificationHook() {
 }
 
 internal fun notificationReasonIndex(
-    parameterTypes: Array<Class<*>>, parameterNames: Array<String?>,
+    parameterTypes: Array<out Class<*>>, parameterNames: Array<String?>,
 ): Int? {
     val intType = Int::class.javaPrimitiveType
     return parameterTypes.indices.singleOrNull {

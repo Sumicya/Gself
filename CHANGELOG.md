@@ -1,3 +1,26 @@
+## 修正：补齐 AMS 公共广播入口并修正测试类型（2026-12-16）
+
+### 需求记录与四问
+- **触发证据**：Actions `49783211307` 的死代码扫描与规范检查均通过；主源码 Kotlin 编译通过，但单元测试编译因 `Array<Class<T>>` 与 `Array<Class<*>>` 不变性失败。
+- **顶尖实践还会补什么**：复核 AOSP 真实调用链，不能只挂内部 `broadcastIntentLocked` 而漏掉 GMS 经 Binder 进入的 `broadcastIntent` / `broadcastIntentWithFeature`；同一 Intent 穿过多层时只执行一次解冻。
+- **原始材料**：AOSP Android 16 `ActivityManagerService.java` blob `59c5e0e7fc2c4fe7f492a1018ee8819202836dfe`，`broadcastIntentLocked` 与 `broadcastIntentWithFeature` 位于 14375–14414 行，`getRecordForAppLOSP` 位于 3374 行；Actions `49783211307` 编译日志；生效规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`。
+- **方法与工具**：公共 Binder 入口取 `Binder.getCallingUid()`，内部锁定入口取 `ProcessRecord.uid`；AMS 挂三个公开/内部方法，BroadcastController 再挂内部锁定入口；用弱键 Intent 跟踪嵌套调用，外层退出后移除；测试辅助函数改为协变只读数组类型。
+- **外部判据**：编译测试通过；真实 GMS FCM 在嵌套广播链只补标志/解冻一次；其他发送者不触发 FCM 或 ColorOS 放行。
+
+### 修正
+- `PushWake.kt`：覆盖 AMS `broadcastIntent`、`broadcastIntentWithFeature`、`broadcastIntentLocked` 和 BroadcastController `broadcastIntentLocked`。公开入口按 Binder caller UID 认证，内部入口按 ProcessRecord UID 认证；同一 Intent 的嵌套 Hook 只执行一次唤醒处理。
+- ColorOS 限制广播不再仅按 action 清除 extra，改为要求真实电池服务 UID；防止其他应用伪造该广播关闭限制状态。
+- `Hook.kt`：`intentParameterIndex`、`namedOrTypedIndex` 接受 `Array<out Class<*>>`，避免 Kotlin 数组不变性导致测试无法编译。
+- `NotifKeep.kt`：`notificationReasonIndex` 同样接受只读协变数组。
+- 不删除测试、不降低扫描要求。
+
+### 上游读证
+- Ponytail Ultra：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；rea `5a98cfbe75`；craft-anything `a348fd398b`；uncut `e9864e42ee`；ste80-humanizer `0d6f7994a5`；codex-security `e038ad4fc4`；agentes-chat `c790d27bf2`；shrink-anything `49383f36ca`。
+
+### 验收状态
+- Actions `49783211307`：deadcode 0 问题、规范检查 0 问题、主源码编译通过；单元测试编译失败，错误已定位并修正，尚待下一轮 CI。
+- 本条对应提交待创建；未把失败运行写成通过。
+
 ## 修正：重写后首轮残留扫描的两处引用（2026-12-16）
 
 ### 需求记录与四问
