@@ -6,7 +6,7 @@
 - 这是本次重构引入的编译错误修正；不改变功能目标、参数副本策略或运行时热路径。
 
 ### 测试与回滚
-- 验证：由现有 Actions 重跑完整 `test assembleDebug`、APK 入口/原生库/许可/图标/体积检查与清理任务。
+- 实际验收：GitHub Actions [49763913381](https://github.com/Sumicya/Gself/actions/runs/49763913381) 全部成功，包含规范自检、死代码扫描、单元测试、APK 构建、入口/原生库/许可/图标/体积检查和清理。产物版本 `26.12.16.2.150`，APK 651,303 B；Artifact ID `16981886925`（保留 5 天）。该运行覆盖本分支此前的 PushWake、NotifKeep、Gboard 修复与测试夹具修正。
 - 回滚：`git revert <本提交 SHA>`；不需要强推。
 - 行数（`wc -l` 口径）：Gboard 89 行（改前 89 行）；只替换两行，不增加代码行。
 
