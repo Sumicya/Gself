@@ -1,3 +1,46 @@
+## 同步现行规范并核对上游（2026-12-16）
+
+### 需求记录与四问
+- **需求**：在 `main` 上完成 Gself 重构交付前，先核对原始上游更新，并将实现、检查器、构建链和文档对齐当前全局规范。
+- **顶尖实践还会补什么**：以 AOSP Android 16 的真实方法签名和 libxposed API 102 契约约束 Hook 参数处理；为不可变参数、占位符索引、通知取消原因建立可区分错误实现的反例测试。
+- **原始材料**：`kooritea/fcmfix` 的 master 提交历史；AOSP `android16-release` 的 `NotificationManagerService.java`；libxposed API 102 的 `XposedInterface.Chain` 文档；本仓 `Gboard.kt`、`NotifKeep.kt` 及对应测试。
+- **方法与工具**：GitHub 仓库/提交/树/文件接口，AOSP 与 libxposed 官方文档，现有 Gradle/JUnit、`tools/deadcode.py`、`tools/check.py`、`tools/apkcheck.py` 和既有 Actions 构建链。
+- **外部判据**：API 契约与 AOSP 签名一致；反例测试能区分错误参数；死代码/规范检查、单元测试、APK 构建和 APK 检查全部通过。真机未复验的 ROM 不写成已验证。
+
+### 上游核对
+- 原始上游：`kooritea/fcmfix`，默认分支 `master`，最新提交 `e5ba88a668b4b4999bbbd39eefd9236749ed2370`（2026-11-06），提交内容仅为补充 MIT License。
+- 最近一次功能提交：`b366825a1922c0f315efd4759f6c3eb58540dd74`（2026-05-18），移除 GMS 推荐作用域。此前提交包含配置同步写入、移除隐藏启动器图标、切换 libxposed API 101 等历史调整。
+- 截至本次读取，上游在 2026-11-06 后没有新提交；没有需要移植的上游功能差异。Gself 当前采用 GPL-3.0-or-later，不能把上游 MIT 文件替换为 MIT 项目许可，也不引入其他增强 Fork 的独立功能。
+- 上游提交读证：`kooritea/fcmfix@e5ba88a668b4b4999bbbd39eefd9236749ed2370`；上游前序功能提交 `b366825a1922c0f315efd4759f6c3eb58540dd74`。
+
+### 规范读证
+- 生效规范：`Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；`GLOBAL.md` blob `e9cb261d964362e61de09e1241b045808295aa1f`，18,603 B，155 行；采样时间 2026-12-16 18:37 +08:00，已读取全文。
+- 生效版本判定：`Sumicya/selfs` 无 open PR，仅 `main` 分支；其头提交为上述 SHA。未用旧版规范或历史 CHANGELOG 代替当前生效版本。
+- 首三行：`# Sumicya 规范`；空行；`本规范是项目协作与工程执行的唯一全局规则。宽泛规则负责判断，具体规则负责约束；附录提供可复用的字段与来源。规则冲突时，按「权限边界 → 事实与证据 → 问题边界 → 实现与交付 → 表达形式」处理；低层形式要求不得架空高层规则。`
+- 中段采样：`- 图放 docs/evidence/。图不在当轮回复中直接显示像素，就不算内联图；Markdown 图语法、裸 URL、路径、裸名、仓库落盘或写「已在上方」均不算。github.com 公开地址只作备份，不充当内联。禁止沙箱端口和预览域。`；`- 交付优先做到一条命令拿到成品，并能在手机上执行。提示词使用自然语言。`；空行。
+- 尾三行：空行；`LICENSE 使用 GPL-3.0 全文（35,149 B），包内附一份，新仓当轮补齐。修改上游内容时记录修改内容与日期。README 禁写「仅供学习交流」「禁止商用」。字体使用 OFL-1.1。新仓当轮启用 --delete-branch-on-merge。`；空行。
+- 附录 A 其余读证沿用本仓 2026-12-13 已记录的采样，未声称本轮重读：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
+### 本轮修订
+- `app/src/main/kotlin/sumicya/gself/Gboard.kt`：不再修改 `Chain.getArgs()` 返回的不可变列表；需要改写时创建独立参数数组，并复制 `selectionArgs`，通过 `proceed(Object[])` 传递。未命中、参数不足或占位符索引不匹配时不改写原参数。
+- `app/src/test/kotlin/sumicya/gself/GboardTest.kt`：覆盖独立参数副本、原数组不变、未命中查询及索引不匹配。
+- `app/src/main/kotlin/sumicya/gself/NotifKeep.kt`：优先按参数名定位 `reason`，平台剥除参数名时按 Android 16 AOSP 签名取最后一个 int 槽；不再把前面的 flags 值 5 误判为取消原因。
+- `app/src/test/kotlin/sumicya/gself/NotifKeepTest.kt`：覆盖参数名存在、参数名缺失、前置 flags 恰为 5、没有 int 参数四类边界。
+- `tools/check.py`、`tools/deadcode.py`、`tools/cleanup.py`、`tools/version.py` 与 `.github/workflows/build.yml`：将过期的旧版规范章节编号统一映射到现行 12 章结构；检查逻辑、构建步骤、权限和产物策略不变。
+- `README.md` 仍为「是什么／从哪下／装／删」四节，规范指针指向 `Sumicya/selfs/GLOBAL.md`；没有复制全局规则或改写历史事实。
+
+### 代码与测试读数
+- 读取基线：`Sumicya/Gself` 工作分支 `refactor/2026-12-16`，头提交 `7345eb126076e642afbe1137edac198ba50bfc86`；读取时间 2026-12-16 18:37 +08:00。
+- `Gboard.kt`：3,754 B / 89 行；`NotifKeep.kt`：3,294 B / 66 行；`PushWake.kt`：3,411 B / 73 行；`GboardTest.kt`：1,783 B / 46 行；`NotifKeepTest.kt`：1,388 B / 36 行。完整文件已读取。
+- 检查器与构建文件：`tools/check.py` 15,054 B / 349 行；`tools/deadcode.py` 12,538 B / 280 行；`tools/cleanup.py` 11,600 B / 233 行；`tools/version.py` 8,031 B / 169 行；`.github/workflows/build.yml` 3,982 B / 112 行。完整文件已读取。
+- 以上字节为 GitHub 文件对象返回的 UTF-8 字节大小；本次 API 执行环境不能对远端文件运行 `wc -c`，因此未声称执行了本地 `wc -c`。行数按文件换行符计。
+- 本仓结构重构的历史基线见本文件 2026-12-11 条目：主源码 805 行 / 6 文件 → 729 行 / 9 文件（-76）；测试 383 行 / 4 文件 → 393 行 / 5 文件（+10）。本轮新增反例测试是为覆盖 API 不可变参数与通知原因定位，不以删减测试换取通过。
+
+### 验收状态
+- 先前分支提交 `b5886e72cf880400132fb16c08caca6dfbee0f3a` 的 Actions `49764420499` 成功；该运行覆盖当时的规范检查、死代码扫描、单元测试、APK 构建、APK 检查和清理。
+- 当前工作分支头 `7345eb126076e642afbe1137edac198ba50bfc86` 比 `main@8820d11ec7add60c731f387d5294fed89142ec5b` 超前 8 个提交、落后 0 个提交；当前头提交是文档记录提交，尚无该 SHA 对应的 CI 运行。
+- 本条新增的规范编号对齐尚待新提交 CI 验证；未把之前的成功运行冒充为本次改动的验收结果。
+
 ## 安全：固定 Gself GitHub Actions 依赖提交（2026-12-16）
 
 ### 原因与影响

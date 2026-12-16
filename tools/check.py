@@ -3,12 +3,12 @@
 
 判据依据 Sumicya/selfs GLOBAL.md 当前适用条款；版本号不写死在脚本中。
 
-- 工作流（§12／附录 B）：文件名、注释、顶层 env、并发、清理、中文名称、产物字段与固定版 uses。
-- 对外动作（§14）：禁止的工作流动作，以及仓库 Release/tag 必须为零。
-- 脚本位置（§10）：禁止 scripts/、ci/，app/ 与 .github/ 下不得放 Python 脚本。
-- 文档（§15）：README 四节、禁用话术与盲区清单存在。
-- 读证（§4）：CHANGELOG 最新条目含附录 A 十份上游与提交 SHA。
-- 号源（§13）：内容 SHA-256 是最终判据，构建前树指纹只作代理。
+- 工作流（附录 B）：文件名、注释、顶层 env、并发、清理、中文名称、产物字段与固定版 uses。
+- 对外动作（§7）：禁止的工作流动作，以及仓库 Release/tag 必须为零。
+- 脚本位置（§5）：禁止 scripts/、ci/，app/ 与 .github/ 下不得放 Python 脚本。
+- 文档（§8）：README 四节、禁用话术与盲区清单存在。
+- 读证（§2）：CHANGELOG 最新条目含附录 A 十份上游与提交 SHA。
+- 号源（§6）：内容 SHA-256 是最终判据，构建前树指纹只作代理。
 
 工作流使用 PyYAML BaseLoader，所有标量按字符串读取，避免 YAML 1.1 把 `on` 解析成布尔键。
 缺少 PyYAML 时退出 2，不把未验证当成通过。
@@ -73,11 +73,11 @@ def yaml_mapping(path: Path) -> dict[str, Any] | None:
         document = yaml.load(path.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
     except yaml.YAMLError as exc:
         detail = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
-        fail('§12/附录B', f'{path.name} YAML 解析失败（{detail}），该文件未验证')
+        fail('附录 B', f'{path.name} YAML 解析失败（{detail}），该文件未验证')
         return None
     if not isinstance(document, dict):
         kind = type(document).__name__
-        fail('§12/附录B', f'{path.name} 顶层不是映射（{kind}），该文件未验证')
+        fail('附录 B', f'{path.name} 顶层不是映射（{kind}），该文件未验证')
         return None
     return document
 
@@ -87,21 +87,21 @@ def check_workflow_header(path: Path, document: dict[str, Any], names: dict[Any,
     raw = path.read_text(encoding='utf-8')
     first_line = next((line for line in raw.splitlines() if line.strip()), '')
     if not first_line.startswith('#'):
-        fail('§12/附录B', f'{path.name} 开头缺注释（须写触发和产出）')
+        fail('附录 B', f'{path.name} 开头缺注释（须写触发和产出）')
 
     name = document.get('name')
     names.setdefault(name, []).append(path.name)
     if name != path.stem:
-        fail('§12/附录B', f'{path.name} 的 name={name!r} 与文件名不一致')
+        fail('附录 B', f'{path.name} 的 name={name!r} 与文件名不一致')
 
     env = document.get('env') or {}
     if not isinstance(env, dict):
-        fail('§12/附录B', f'{path.name} 顶层 env 不是映射，该文件未验证')
+        fail('附录 B', f'{path.name} 顶层 env 不是映射，该文件未验证')
         return
     if env.get('SEGMENTS') != '5':
-        fail('§12/附录B', f'{path.name} 顶层 env 的 SEGMENTS 不是 5，是 {env.get("SEGMENTS")!r}')
+        fail('附录 B', f'{path.name} 顶层 env 的 SEGMENTS 不是 5，是 {env.get("SEGMENTS")!r}')
     if str(env.get('CLEANUP_APPLY', '')).lower() != 'true':
-        fail('§12/附录B', f'{path.name} 顶层 env 的 CLEANUP_APPLY 不是 true，是 {env.get("CLEANUP_APPLY")!r}')
+        fail('附录 B', f'{path.name} 顶层 env 的 CLEANUP_APPLY 不是 true，是 {env.get("CLEANUP_APPLY")!r}')
 
 
 def check_artifact_step(path: Path, job_name: str, index: int, step: dict[str, Any]) -> bool:
@@ -112,60 +112,60 @@ def check_artifact_step(path: Path, job_name: str, index: int, step: dict[str, A
 
     options = step.get('with') or {}
     if not isinstance(options, dict):
-        fail('§12/附录B', f'{path.name} 的产物步骤 with 不是映射')
+        fail('附录 B', f'{path.name} 的产物步骤 with 不是映射')
         return True
     for key in ('retention-days', 'if-no-files-found', 'overwrite'):
         if key not in options:
-            fail('§12/附录B', f'{path.name} 的产物步骤缺 {key}')
+            fail('附录 B', f'{path.name} 的产物步骤缺 {key}')
     if str(options.get('retention-days', '')).strip() != '5':
-        fail('§12/附录B', f'{path.name} 的 retention-days 不是 5')
+        fail('附录 B', f'{path.name} 的 retention-days 不是 5')
     if str(options.get('if-no-files-found', '')).lower() != 'error':
-        fail('§12/附录B', f'{path.name} 的 if-no-files-found 不是 error')
+        fail('附录 B', f'{path.name} 的 if-no-files-found 不是 error')
     if str(options.get('overwrite', '')).lower() != 'true':
-        fail('§12/附录B', f'{path.name} 的 overwrite 不是 true')
+        fail('附录 B', f'{path.name} 的 overwrite 不是 true')
     return True
 
 
 def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any, Any, int]:
     """校验单个 job，返回清理标记、清理组、普通 job 组和上传步骤数。"""
     if not isinstance(job, dict):
-        fail('§12/附录B', f'{path.name} 的 job {job_name} 不是映射，该 job 未验证')
+        fail('附录 B', f'{path.name} 的 job {job_name} 不是映射，该 job 未验证')
         return False, None, None, 0
 
     display_name = job.get('name')
     if not isinstance(display_name, str) or not has_cjk(display_name):
-        fail('§12/附录B', f'{path.name} 的 job {job_name} 缺中文 name')
+        fail('附录 B', f'{path.name} 的 job {job_name} 缺中文 name')
 
     concurrency = job.get('concurrency') or {}
     group = concurrency.get('group') if isinstance(concurrency, dict) else None
     if not valid_group(group, repo):
-        fail('§12/附录B', f'{path.name} 的 job {job_name} 并发组 {group!r} 不符合 {repo}-<用途>')
+        fail('附录 B', f'{path.name} 的 job {job_name} 并发组 {group!r} 不符合 {repo}-<用途>')
     if not isinstance(concurrency, dict) or str(concurrency.get('cancel-in-progress', '')).lower() != 'false':
-        fail('§12/附录B', f'{path.name} 的 job {job_name} 缺 cancel-in-progress: false')
+        fail('附录 B', f'{path.name} 的 job {job_name} 缺 cancel-in-progress: false')
 
     steps = job.get('steps') or []
     if not isinstance(steps, list):
-        fail('§12/附录B', f'{path.name} 的 job {job_name} 的 steps 不是序列，该 job 未验证')
+        fail('附录 B', f'{path.name} 的 job {job_name} 的 steps 不是序列，该 job 未验证')
         return False, None, group, 0
 
     run_text = ' '.join(str(step.get('run', '')) for step in steps if isinstance(step, dict))
     cleanup = invokes_cleanup(run_text)
     if cleanup and job.get('if') != 'always()':
-        fail('§12/附录B', f'{path.name} 的清理 job {job_name} 缺 if: always()')
+        fail('附录 B', f'{path.name} 的清理 job {job_name} 缺 if: always()')
 
     upload_count = 0
     for index, step in enumerate(steps, start=1):
         if not isinstance(step, dict):
-            fail('§12/附录B', f'{path.name} 的 job {job_name} 第 {index} 步不是映射')
+            fail('附录 B', f'{path.name} 的 job {job_name} 第 {index} 步不是映射')
             continue
 
         step_name = step.get('name')
         if not isinstance(step_name, str) or not has_cjk(step_name):
-            fail('§12/附录B', f'{path.name} 的 job {job_name} 第 {index} 步缺中文 name')
+            fail('附录 B', f'{path.name} 的 job {job_name} 第 {index} 步缺中文 name')
 
         uses = step.get('uses')
         if uses and not pinned_action(uses):
-            fail('§12/附录B', f'{path.name} 的 job {job_name} 第 {index} 步 uses 未固定版本：{uses!r}')
+            fail('附录 B', f'{path.name} 的 job {job_name} 第 {index} 步 uses 未固定版本：{uses!r}')
         if check_artifact_step(path, job_name, index, step):
             upload_count += 1
 
@@ -180,7 +180,7 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
 
     jobs = document.get('jobs') or {}
     if not isinstance(jobs, dict):
-        fail('§12/附录B', f'{path.name} 的 jobs 不是映射，该文件未验证')
+        fail('附录 B', f'{path.name} 的 jobs 不是映射，该文件未验证')
         return
 
     cleanup_groups: list[Any] = []
@@ -196,17 +196,17 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
         uploads += count
 
     if not cleanup_groups:
-        fail('§12/附录B', f'{path.name} 没有明确调用 tools/cleanup.py 的清理 job')
+        fail('附录 B', f'{path.name} 没有明确调用 tools/cleanup.py 的清理 job')
     if uploads == 0:
-        fail('§12/附录B', f'{path.name} 没有 actions/upload-artifact 产物步骤')
+        fail('附录 B', f'{path.name} 没有 actions/upload-artifact 产物步骤')
     if cleanup_groups and ordinary_groups:
         if any(group != ordinary_groups[0] for group in cleanup_groups):
-            fail('§12/附录B', f'{path.name} 清理 job 与构建 job 不在同一并发组：清理={cleanup_groups}，构建={ordinary_groups}')
+            fail('附录 B', f'{path.name} 清理 job 与构建 job 不在同一并发组：清理={cleanup_groups}，构建={ordinary_groups}')
 
     for value in strings(document):
         for forbidden in FORBIDDEN:
             if forbidden in value:
-                fail('§14', f'{path.name} 出现禁用的对外动作 {forbidden!r}')
+                fail('§7', f'{path.name} 出现禁用的对外动作 {forbidden!r}')
 
 
 def strings(node: Any):
@@ -228,36 +228,36 @@ def workflow() -> None:
         check_workflow(path, names)
     for name, files in names.items():
         if len(files) > 1:
-            fail('§12/附录B', f'工作流 name {name!r} 重复：{files}')
+            fail('附录 B', f'工作流 name {name!r} 重复：{files}')
 
 
 def scripts() -> None:
     for forbidden_dir in ('scripts', 'ci'):
         if (ROOT / forbidden_dir).exists():
-            fail('§10', f'出现了禁用目录 {forbidden_dir}/')
+            fail('§5', f'出现了禁用目录 {forbidden_dir}/')
     for subdir in ('app', '.github'):
         for path in (ROOT / subdir).rglob('*.py'):
-            fail('§10', f'{path.relative_to(ROOT)} 在 {subdir}/ 下，脚本只许放 tools/')
+            fail('§5', f'{path.relative_to(ROOT)} 在 {subdir}/ 下，脚本只许放 tools/')
 
 
 def docs() -> None:
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
     for section in README_SECTIONS:
         if section not in readme:
-            fail('§15', f'README 缺章节 {section}')
+            fail('§8', f'README 缺章节 {section}')
     headings = [line.strip() for line in readme.splitlines() if line.startswith('## ')]
     extras = [heading for heading in headings if heading not in README_SECTIONS]
     if extras:
-        fail('§15', f'README 只许四件事（是什么/从哪下/怎么装/怎么删），多出：{extras}')
+        fail('§8', f'README 只许四件事（是什么/从哪下/怎么装/怎么删），多出：{extras}')
 
     # CHANGELOG 存历史，禁用词只检查面向用户的 README 与工作流。
     for path in (ROOT / 'README.md', *WORKFLOWS):
         content = path.read_text(encoding='utf-8')
         for forbidden in ('TODO', '仅供学习交流', '禁止商用'):
             if forbidden in content:
-                fail('§15', f'{path.name} 出现禁用词 {forbidden!r}')
+                fail('§8', f'{path.name} 出现禁用词 {forbidden!r}')
     if not (ROOT / 'tools/blindspots.json').is_file():
-        fail('§11/附录C', '缺 tools/blindspots.json')
+        fail('§5/附录 C', '缺 tools/blindspots.json')
 
 
 def read_proof() -> None:
@@ -265,9 +265,9 @@ def read_proof() -> None:
     latest = changelog.split('\n## ', 1)[0]
     for upstream in REQUIRED_READS:
         if upstream not in latest:
-            fail('§4', f'最新一条变更记录没点出上游 {upstream}')
+            fail('§2', f'最新一条变更记录没点出上游 {upstream}')
     if not re.search(r'\b[0-9a-f]{7,40}\b', latest):
-        fail('§4', '最新一条变更记录没有提交 SHA')
+        fail('§2', '最新一条变更记录没有提交 SHA')
 
 
 def repo_slug() -> str:
@@ -285,7 +285,7 @@ def repo_slug() -> str:
 def releases() -> None:
     repo = os.environ.get('GITHUB_REPOSITORY') or repo_slug()
     if not repo:
-        fail('§14', '取不到仓名（git remote origin 缺失），Release 与 tag 未验证')
+        fail('§7', '取不到仓名（git remote origin 缺失），Release 与 tag 未验证')
         return
     for kind, endpoint in (('Release', 'releases'), ('tag', 'tags')):
         result = subprocess.run(
@@ -293,9 +293,9 @@ def releases() -> None:
             capture_output=True, text=True,
         )
         if result.returncode:
-            fail('§14', f'查 {endpoint} 失败（要 GH_TOKEN 且要有读权限）：{result.stderr.strip()[:90]}')
+            fail('§7', f'查 {endpoint} 失败（要 GH_TOKEN 且要有读权限）：{result.stderr.strip()[:90]}')
         elif result.stdout.strip() not in ('', '0'):
-            fail('§14', f'仓里有 {result.stdout.strip()} 个 {kind}，§14 不许发版、不许打 tag')
+            fail('§7', f'仓里有 {result.stdout.strip()} 个 {kind}，§7 不许发版、不许打 tag')
 
 
 def self_check() -> None:
@@ -323,7 +323,7 @@ def version_contract() -> None:
     source = (ROOT / 'tools/version.py').read_text(encoding='utf-8')
     for required in ('产物 SHA-256', '代理'):
         if required not in source:
-            fail('§13', f'tools/version.py 丢了「{required}」，内容判据退回纯树指纹')
+            fail('§6', f'tools/version.py 丢了「{required}」，内容判据退回纯树指纹')
 
 
 def main() -> int:

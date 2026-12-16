@@ -17,7 +17,7 @@
 
 代理会偏，实测记录（2026-12-02）：只改本文件里一个 `print` 前缀，不进包，
 APK 仍从 312,566 B 变成 312,564 B——因为 versionName 本身进了包，号变了内容就变了。
-也就是说**号与内容是互相决定的**：真判据是产物文件当场 `sha256sum`（§13 明写「不读接口字段」），
+也就是说**号与内容是互相决定的**：真判据是产物文件当场 `sha256sum`（§6 明写「不读接口字段」），
 树指纹只能缩小范围。产物上传后要拿文件重算一次哈希，与已有产物比，相同就说明该复用。
 
 取不到运行历史就非 0 退出：宁可不出包，也不退回「按运行次数编号」那种自欺的算法。
@@ -70,7 +70,7 @@ def tree_lines_api(repo: str, sha: str) -> list[str]:
                        capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit(f'取树 {sha} 失败（{p.returncode}）：{p.stderr.strip()[:200]}  '
-                 f'——§13 要求按内容编号，取不到内容就不出包')
+                 f'——§6 要求按内容编号，取不到内容就不出包')
     data = json.loads(p.stdout)
     if data.get('truncated'):
         sys.exit(f'树 {sha} 被截断，判不出内容是否变化，不出包')
@@ -109,7 +109,7 @@ def main() -> int:
     arts.sort(key=lambda a: (a['created_at'], a['id']), reverse=True)
 
     # 总序号＝最新产物名里的总序号＋1，不读运行历史。
-    # 没有产物则当日号和总序号都从 1 起（§13，2026-12-05 起；旧版退回 run_number 已废）。
+    # 没有产物则当日号和总序号都从 1 起（§6，2026-12-05 起；旧版退回 run_number 已废）。
     base = None
     for a in arts:
         tag = a['name'][len(ARTIFACT) + 1:]
@@ -158,7 +158,7 @@ def main() -> int:
         daily = len(seen) + 1 if arts else 1
 
     version = f'{today}.{daily}.{total}'
-    print(f'取号（§13）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
+    print(f'取号（§6）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
           f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
           f'当日号={daily} 总序号={total}（{"最新产物 " + str(base) + "＋1" if base is not None else "无产物，取 run_number"}）版本={version}')
     write_env(version, total)
