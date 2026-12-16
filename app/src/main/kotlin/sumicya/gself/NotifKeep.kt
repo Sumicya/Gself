@@ -28,7 +28,7 @@ internal fun HookRuntime.installNotificationHook() {
         } else {
             val packageName = args.firstOrNull { it is String } as? String
             val n = keepGate.hit()
-            if (n > 0) eventLog("keep notification：$packageName（reason=$reason，第 $n 次）")
+            if (n > 0) eventLog("keep notification：$packageName（累计 ${keepGate.total()} 次）")
             null
         }
     }

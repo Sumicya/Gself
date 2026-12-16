@@ -22,7 +22,7 @@ internal class LogGate(
 
     fun hit(): Int {
         val n = count.incrementAndGet()
-        if (n <= limit) return n
+        if (!shouldAdvanceGate(n, limit)) return n
         val now = clock()
         val last = lastAt.get()
         if (!wakeLogAllowed(n, now, last, limit, intervalMs)) return 0

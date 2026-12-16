@@ -1,3 +1,23 @@
+## 修正：重写后首轮残留扫描的两处引用（2026-12-16）
+
+### 需求记录与四问
+- **触发证据**：完整重写提交 `da9eaea7f4104b88e078a5316c9773b2dae07703` 的 Actions `49783004295` 在 `tools/deadcode.py` 阶段失败，报告 `LogGate.kt:13 shouldAdvanceGate` 与 `LogGate.kt:32 total` 只被测试引用；后续步骤因此未执行。
+- **顶尖实践还会补什么**：让生产代码本身消费所有保留的判据/计数接口，避免为了测试保留无生产用途的声明。
+- **原始材料**：失败 job 日志；`LogGate.kt`、`NotifKeep.kt`；生效规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`。
+- **方法与工具**：按扫描器给出的两个具体调用缺口修复生产引用，不删测试、不放宽扫描规则；重新运行完整 CI。
+- **外部判据**：deadcode 扫描问题数为 0；JUnit、APK 构建与 APK 检查全部通过。
+
+### 修正
+- `app/src/main/kotlin/sumicya/gself/LogGate.kt`：热路径直接使用 `shouldAdvanceGate`，保留前 N 条免闸逻辑。
+- `app/src/main/kotlin/sumicya/gself/NotifKeep.kt`：通知事件日志使用 `keepGate.total()` 输出累计命中数。
+- 不改策略、不删除测试、不更改扫描器规则。
+
+### 上游读证
+- Ponytail Ultra：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；rea `5a98cfbe75`；craft-anything `a348fd398b`；uncut `e9864e42ee`；ste80-humanizer `0d6f7994a5`；codex-security `e038ad4fc4`；agentes-chat `c790d27bf2`；shrink-anything `49383f36ca`。
+
+### 验收状态
+- 本条代码修正提交待创建；首轮 CI 已明确失败，不能视为测试通过。修正后的 CI 结果另行记录。
+
 ## 完整重写 Gself 功能核心（2026-12-16）
 
 ### 需求记录与四问
