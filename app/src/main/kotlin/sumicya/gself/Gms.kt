@@ -78,5 +78,5 @@ fun Hook.passkeyUnlock(apkPath: String) {
         }
     }
     gmsInstalled = true
-    trace("通行密钥解限 Hook 已安装（构造器 ${originCtors.size} 个）")
+    traceOnBoot(api, "通行密钥解限 Hook 已安装（构造器 ${originCtors.size} 个）")
 }

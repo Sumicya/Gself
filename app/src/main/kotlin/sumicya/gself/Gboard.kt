@@ -29,7 +29,8 @@ fun Hook.gboardFixes() {
             val forwarded = rewriteClipboardQueryArgs(chain.args)
             if (forwarded == null) chain.proceed() else chain.proceed(forwarded)
         }
-    }.onFailure { trace("Gboard query hook 跳过：$it") }
+        traceOnBoot(api, "Gboard 剪贴板 query Hook 已安装")
+    }.onFailure { traceOnBoot(api, "Gboard query hook 跳过：$it") }
 
     // 2) 把两个剪贴板特性开关写死成 false（不然 limit 永远是 100，查出来却只有 5 个）
     DexKitBridge.create(loader, true).use { bridge ->
@@ -50,9 +51,9 @@ fun Hook.gboardFixes() {
                     chain.proceed()
                 }
             }
-            trace("Gboard 剪贴板 Hook 已安装")
+            traceOnBoot(api, "Gboard 剪贴板 readConfig Hook 已安装")
         } else {
-            trace("Gboard 剪贴板：未定位到 readConfig，跳过")
+            traceOnBoot(api, "Gboard 剪贴板：未定位到 readConfig，跳过")
         }
     }
 }
