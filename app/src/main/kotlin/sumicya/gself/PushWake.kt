@@ -91,30 +91,25 @@ internal fun HookRuntime.installBroadcastHooks() {
         findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
     } ?: LinkedHashMap()
 
-    val source: String
-    val hookCount: Int
-    if (controllerTargets.isNotEmpty()) {
+    val selected = if (controllerTargets.isNotEmpty()) {
         try {
             installTargets(controllerTargets)
-            source = "BroadcastController"
-            hookCount = controllerTargets.size
+            "BroadcastController" to controllerTargets.size
         } catch (error: Throwable) {
             if (error is VirtualMachineError || error is ThreadDeath) throw error
             bootError(api, "BroadcastController 挂载，回退 AMS", error)
             val fallback = amsFallback()
             requireBroadcastHookCount(fallback.second.size)
             installTargets(fallback.second)
-            source = fallback.first
-            hookCount = fallback.second.size
+            fallback.first to fallback.second.size
         }
     } else {
         val fallback = amsFallback()
         requireBroadcastHookCount(fallback.second.size)
         installTargets(fallback.second)
-        source = fallback.first
-        hookCount = fallback.second.size
+        fallback.first to fallback.second.size
     }
-    bootLog(api, "广播入口：$source，已挂载 $hookCount 个方法")
+    bootLog(api, "广播入口：${selected.first}，已挂载 ${selected.second} 个方法")
 }
 
 private fun findBroadcastTargets(
