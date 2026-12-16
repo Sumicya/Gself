@@ -1,3 +1,20 @@
+## 性能修正：移除 GMS UID 判据的热路径分配（2026-12-16）
+
+### 需求记录与四问
+- **触发证据**：Actions `49798076531` 中，`HotPathTest` 的 320,000 次纯判据调用分配了 1,280,000 B；阳性对照分配 2,275,072 B，证明计量器有效。
+- **顶尖实践还会补什么**：不能用“代码看起来无分配”代替测量；逐项检查 Kotlin range、集合和字符串辅助表达式在热路径的实际分配。
+- **原始材料**：失败 Actions `49798076531` 的 HotPathTest 标准输出；`Push.kt` 的 `isTrustedGmsUid`；现行规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`。
+- **方法与工具**：将 `gmsAppId in 0 until ANDROID_USER_RANGE` 改为两个直接边界比较，保留完全相同的合法范围；再次用同一 320,000 次测量与阳性对照验证。
+- **外部判据**：HotPathTest 分配不超过 8,192 B；JUnit、APK 构建和 APK 检查通过。当前修正后的 CI 尚待完成。
+
+### 修正
+- `Push.kt`：`isTrustedGmsUid` 不再在每次广播判断中构造 Kotlin `IntRange`；改为 `gmsAppId >= 0 && gmsAppId < ANDROID_USER_RANGE`。
+- 不改变 UID 认证范围，不绕过 GMS 身份验证，不降低性能阈值。
+
+### 附录 A 上游读证
+- DietrichGebert/ponytail：`c01848810e995f356b91dfcf5d1d24fa8c5dda67`（Ponytail Ultra）。
+- elder-plinius/CL4R1T4S：`93a5847654`；nagi-studio/skills：`80c8cae1ff`；morluto/rea：`5a98cfbe75`；storytold/craft-anything：`a348fd398b`；Balanov/uncut：`e9864e42ee`；Dodaios/ste80-humanizer：`0d6f7994a5`；openai/codex-security：`e038ad4fc4`；agentes-chat/agentes-chat：`c790d27bf2`；EL4CTEO/shrink-anything：`49383f36ca`。
+
 ## 完整重写第二轮：收紧广播热路径并恢复测试覆盖（2026-12-16）
 
 ### 需求记录与四问

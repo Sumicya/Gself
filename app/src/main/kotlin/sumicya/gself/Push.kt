@@ -23,7 +23,7 @@ object Push {
         isPush(action) && (flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES) == 0
 
     fun isTrustedGmsUid(uid: Int, gmsAppId: Int): Boolean =
-        uid >= 0 && gmsAppId in 0 until ANDROID_USER_RANGE &&
+        uid >= 0 && gmsAppId >= 0 && gmsAppId < ANDROID_USER_RANGE &&
             uid % ANDROID_USER_RANGE == gmsAppId
 
     fun isTrustedFcm(
