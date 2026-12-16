@@ -11,7 +11,7 @@ artifact 全仓按 created_at 保留最新 5 个；运行记录每工作流按�
 失败分级（§7 外部动作）：403 打 `::warning::` 写明对象、端点、返回码后继续，不红 job；
 403 以外的失败逐条点名并红 job。本仓不发版、不打 tag，所以没有 Release／tag 档。
 
-**不等（§5 等待）**：取消超限运行后不 `gh run watch`、不 sleep。
+**不等待（GLOBAL §5）**：取消超限运行后不轮询运行状态，不调用 `sleep`。
 取消是请求，完成是下一轮的事——下一轮扫描时它已是 completed，那时才删。
 删一个还在跑的运行，等于删掉别人正在看的日志和产物，所以本轮只取消、不删。
 """
@@ -221,7 +221,7 @@ for r, ws, why in drop_r:
         print(f"run={r['id']} 未删：其产物删除失败，禁止级联删除")
         continue
     if r["status"] != "completed":
-        # §5：只发取消，不等它停下来（不 watch、不 sleep）。下一轮再删。
+        # §5：只发取消，不等待完成；下一轮再检查完成态。
         endpoint = f"repos/{REPO}/actions/runs/{r['id']}"
         print(f"  {'已取消' if APPLY else '将取消'} 超限运行 {r['id']}，滚动到下一轮再删")
         if APPLY:
