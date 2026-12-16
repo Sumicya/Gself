@@ -194,7 +194,7 @@ private fun HookRuntime.installOplusProxyBroadcast() {
         val action = args[6] as? String
         val appId = if (callerUid != null && Push.isPush(action)) OplusRuntime.gmsAppId() else -1
         if (callerUid != null && Push.isTrustedGmsUid(callerUid, appId) &&
-            Push.shouldBypassProxy(callerUid, appId, action, Push.targetOf(intent), targetPackage)
+            Push.shouldBypassProxy(callerUid ?: -1, appId, action, Push.targetOf(intent), targetPackage)
         ) notInclude else chain.proceed()
     }
 }

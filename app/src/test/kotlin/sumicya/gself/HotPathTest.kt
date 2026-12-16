@@ -26,6 +26,18 @@ class HotPathTest {
         val other = "android.intent.action.SCREEN_ON"
         val target = "com.example.app"
         val iterations = 40_000
+        var warm = 0
+        while (warm < 20_000) {
+            Push.isPush(push)
+            Push.isPush(other)
+            Push.needsFlag(push, 0x10000000)
+            Push.needsFlag(other, 0x10000000)
+            Push.isTrustedGmsUid(110_123, 10_123)
+            Push.isTrustedGmsUid(110_124, 10_123)
+            Push.shouldBypassProxy(110_123, 10_123, push, target, target)
+            Push.shouldBypassProxy(110_123, 10_123, other, target, target)
+            warm++
+        }
 
         val pushBytes = measure("isPush", iterations) {
             var i = 0

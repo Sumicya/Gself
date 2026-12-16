@@ -81,6 +81,7 @@ class PushTest {
         assertTrue(Push.shouldBypassProxy(gmsUid, gmsAppId, receive, target, target))
         assertTrue(Push.shouldBypassProxy(gmsAppId, gmsAppId, "com.google.firebase.MESSAGING_EVENT", target, target))
         assertFalse(Push.shouldBypassProxy(gmsUid + 1, gmsAppId, receive, target, target))
+        assertFalse(Push.shouldBypassProxy(-1, gmsAppId, receive, target, target))
         assertFalse(Push.shouldBypassProxy(gmsUid, gmsAppId, "android.intent.action.SCREEN_ON", target, target))
         assertFalse(Push.shouldBypassProxy(gmsUid, gmsAppId, receive, null, target))
         assertFalse(Push.shouldBypassProxy(gmsUid, gmsAppId, receive, target, "another.app"))
@@ -100,7 +101,7 @@ class PushTest {
     @Test
     fun trustedFcmRequiresUidActionAndTargetTogether() {
         assertTrue(Push.isTrustedFcm(gmsUid, gmsAppId, receive, target))
-        assertFalse(Push.isTrustedFcm(null, gmsAppId, receive, target))
+        assertFalse(Push.isTrustedFcm(-1, gmsAppId, receive, target))
         assertFalse(Push.isTrustedFcm(gmsUid + 1, gmsAppId, receive, target))
         assertFalse(Push.isTrustedFcm(gmsUid, gmsAppId, "android.intent.action.BOOT_COMPLETED", target))
         assertFalse(Push.isTrustedFcm(gmsUid, gmsAppId, receive, null))
@@ -120,6 +121,7 @@ class PushTest {
         val batteryUid = 10_222
         assertTrue(Push.shouldClearGoogleRestriction(batteryUid, batteryUid, "oplus.intent.action.google_restrict_change", true))
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid + 1, batteryUid, "oplus.intent.action.google_restrict_change", true))
+        assertFalse(Push.shouldClearGoogleRestriction(-1, batteryUid, "oplus.intent.action.google_restrict_change", true))
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid, batteryUid, "android.intent.action.SCREEN_ON", true))
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid, batteryUid, "oplus.intent.action.google_restrict_change", false))
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid, -1, "oplus.intent.action.google_restrict_change", true))

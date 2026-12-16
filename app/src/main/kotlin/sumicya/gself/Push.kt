@@ -27,16 +27,16 @@ object Push {
             uid % ANDROID_USER_RANGE == gmsAppId
 
     fun isTrustedFcm(
-        callerUid: Int?,
+        callerUid: Int,
         gmsAppId: Int,
         action: String?,
         targetPackage: String?,
     ): Boolean =
-        callerUid != null && isTrustedGmsUid(callerUid, gmsAppId) &&
-            isPush(action) && !targetPackage.isNullOrEmpty()
+        callerUid >= 0 && isPush(action) && !targetPackage.isNullOrEmpty() &&
+            isTrustedGmsUid(callerUid, gmsAppId)
 
     fun shouldBypassProxy(
-        callerUid: Int?,
+        callerUid: Int,
         gmsAppId: Int,
         action: String?,
         intentTarget: String?,
@@ -46,11 +46,11 @@ object Push {
             !proxyTarget.isNullOrEmpty() && intentTarget == proxyTarget
 
     fun shouldClearGoogleRestriction(
-        callerUid: Int?,
+        callerUid: Int,
         batteryUid: Int,
         action: String?,
         enabled: Boolean,
     ): Boolean =
-        callerUid != null && batteryUid >= 0 && callerUid == batteryUid &&
+        callerUid >= 0 && batteryUid >= 0 && callerUid == batteryUid &&
             action == GOOGLE_RESTRICT_CHANGE_ACTION && enabled
 }

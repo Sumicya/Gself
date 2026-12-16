@@ -1,3 +1,22 @@
+## 性能复核：将可空 UID 判据改为原始 Int（2026-12-16）
+
+### 需求记录与四问
+- **新证据**：Actions `49799104260` 的逐项测量显示，`shouldBypassProxy` 在 80,000 次调用中分配 1,280,000 B，即每次 16 B；其他判据仅有少量冷启动分配。上一条把总分配归因于 IntRange 的判断不完整，不能保留为最终结论。
+- **顶尖实践还会补什么**：区分函数本身分配与调用点装箱；把 nullable primitive 的装箱成本从纯判据 API 中移除，并在计量前预热。
+- **原始材料**：Actions `49799104260` 的 HotPathTest 标准输出；`Push.kt`、`PushWake.kt`、`Oplus.kt` 的 UID 参数传递；现行规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`。
+- **方法与工具**：将 `isTrustedFcm`、`shouldBypassProxy`、`shouldClearGoogleRestriction` 的 caller UID 改为原始 `Int`，以 `-1` 表示无效/缺失 UID；所有入口在调用前把 nullable UID 转为 `uid ?: -1`。HotPathTest 先预热，再分组测量四个判据。
+- **外部判据**：UID 缺失仍拒绝；320,000 次测量总分配不超过 8,192 B；JUnit、APK 构建与 APK 检查通过。当前修正后的 CI 尚待完成。
+
+### 修正
+- `Push.kt`：三项纯判据只接收原始 `Int`，先检查 `callerUid >= 0`；GMS appId 使用直接边界比较，不构造 IntRange。
+- `PushWake.kt`、`Oplus.kt`：在 nullable UID 边界统一使用 `uid ?: -1`，避免纯判据内部装箱。
+- `PushTest`：以 `-1` 覆盖缺失 UID 的拒绝路径。
+- `HotPathTest`：预热 20,000 轮，分别测量 `isPush`、`needsFlag`、`isTrustedGmsUid`、`shouldBypassProxy`，每项 80,000 次调用；while 循环避免测试循环本身引入 Range/Iterator。
+
+### 附录 A 上游读证
+- DietrichGebert/ponytail：`c01848810e995f356b91dfcf5d1d24fa8c5dda67`（Ponytail Ultra）。
+- elder-plinius/CL4R1T4S：`93a5847654`；nagi-studio/skills：`80c8cae1ff`；morluto/rea：`5a98cfbe75`；storytold/craft-anything：`a348fd398b`；Balanov/uncut：`e9864e42ee`；Dodaios/ste80-humanizer：`0d6f7994a5`；openai/codex-security：`e038ad4fc4`；agentes-chat/agentes-chat：`c790d27bf2`；EL4CTEO/shrink-anything：`49383f36ca`。
+
 ## 性能修正：移除 GMS UID 判据的热路径分配（2026-12-16）
 
 ### 需求记录与四问

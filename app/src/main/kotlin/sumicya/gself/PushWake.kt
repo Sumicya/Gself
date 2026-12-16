@@ -36,10 +36,10 @@ internal fun HookRuntime.installBroadcastHooks() {
                 }
                 val intentTarget = if (isPushAction) Push.targetOf(intent) else null
                 val trustedFcm = isPushAction && Push.isTrustedFcm(
-                    callerUid, OplusRuntime.gmsAppId(), action, intentTarget,
+                    callerUid ?: -1, OplusRuntime.gmsAppId(), action, intentTarget,
                 )
                 val trustedBattery = isRestrictionAction && Push.shouldClearGoogleRestriction(
-                    callerUid, OplusRuntime.batteryUid(), action,
+                    callerUid ?: -1, OplusRuntime.batteryUid(), action,
                     intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
                 )
                 val first = (trustedFcm || trustedBattery) && synchronized(activeIntents) {
@@ -173,5 +173,5 @@ internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolea
             }
         }
     }
-    return Push.isTrustedFcm(uid, OplusRuntime.gmsAppId(), action, target)
+    return Push.isTrustedFcm(uid ?: -1, OplusRuntime.gmsAppId(), action, target)
 }
