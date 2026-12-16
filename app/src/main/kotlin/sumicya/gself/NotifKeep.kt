@@ -19,21 +19,18 @@ private val keepGate = LogGate(KEEP_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 fun Hook.notificationFixes() {
     install("cancelAllNotificationsInt") {
         val nms = classOf("com.android.server.notification.NotificationManagerService")
-        hook(find(nms, "cancelAllNotificationsInt")) { chain ->
-            // reason 按值认，不按下标：ROM 签名里 pkg/reason 位置会漂移，reason=5 是唯一稳定判据。
-            // 代价是别的 int 参数恰好等于 5 时会误拦一次取消（只影响「通知没被清掉」）。
-            var reason: Int? = null
-            var pkg: String? = null
+        val target = find(nms, "cancelAllNotificationsInt")
+        // 参数名若被 ROM 保留就优先按 reason 定位；被混淆/剥除时按 AOSP 签名取最后一个 int。
+        // 索引在启动期计算，回调热路径只做一次 args[index]，不反射、不扫描参数。
+        val reasonIndex = notificationReasonIndex(
+            target.parameterTypes,
+            target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray(),
+        ) ?: throw NoSuchMethodError("cancelAllNotificationsInt has no int reason parameter")
+        hook(target) { chain ->
             val args = chain.args
-            var i = 0
-            while (i < args.size) {
-                when (val arg = args[i]) {
-                    is Int -> if (reason == null && arg in BLOCKED_REASONS) reason = arg
-                    is String -> if (pkg == null) pkg = arg
-                }
-                i++
-            }
-            val hit = reason ?: return@hook chain.proceed()
+            val hit = args.getOrNull(reasonIndex) as? Int ?: return@hook chain.proceed()
+            if (hit !in BLOCKED_REASONS) return@hook chain.proceed()
+            val pkg = args.firstOrNull { it is String } as? String
             val n = keepGate.hit()
             if (n > 0) {
                 val msg = if (n <= KEEP_LOG_LIMIT) {
@@ -46,6 +43,20 @@ fun Hook.notificationFixes() {
             null
         }
     }
+}
+
+/**
+ * cancelAllNotificationsInt 的 reason 位于参数尾部的 int 槽。
+ * 优先用可用的参数名；Android/ROM 去掉参数名时退回最后一个 int 槽。
+ */
+internal fun notificationReasonIndex(
+    parameterTypes: Array<Class<*>>,
+    parameterNames: Array<String?>,
+): Int? {
+    val intType = Int::class.javaPrimitiveType
+    return parameterTypes.indices.lastOrNull {
+        parameterTypes[it] == intType && parameterNames.getOrNull(it) == "reason"
+    } ?: parameterTypes.indices.lastOrNull { parameterTypes[it] == intType }
 }
 
 /**

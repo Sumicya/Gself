@@ -1,3 +1,19 @@
+## 修复：通知取消原因按签名定位，避免误拦（2026-12-16）
+
+### 原因与影响
+- 原 `NotifKeep.kt` 扫描所有实参，把第一个值等于 5 的整数当作 `REASON_PACKAGE_CHANGED`。AOSP 的 `cancelAllNotificationsInt` 在 `reason` 前还包含 `mustHaveFlags`、`mustNotHaveFlags` 与 `userId` 等整数；这些参数值也可能为 5，造成与包变更无关的通知清理被误拦。
+- 现在在 Hook 安装期读取目标方法签名：参数名可用时优先定位 `reason`；参数名被剥除时退回最后一个 `int` 参数（对应 AOSP 签名）。索引只计算一次，回调热路径不再扫描所有参数。无法找到整数原因槽时整组跳过并记录，不按猜测拦截。
+- 影响仅限通知取消 Hook 的原因识别；只拦明确的 `REASON_PACKAGE_CHANGED`，其他原因继续执行原方法。不会改推送、Oplus、权限、作用域或模块入口。
+
+### 测试与回滚
+- 新增测试覆盖参数名存在、参数名被剥除、前置 flags 恰好为 5、以及签名没有整数参数四种情况。执行 `./gradlew test`；推送后由现有 Actions 执行完整规范检查、测试、APK 构建与 APK 检查。
+- 回滚：在本分支对本提交执行 `git revert <本提交 SHA>`，再按同一测试链复验；不需要强推。
+- 行数（`wc -l` 口径）：NotifKeep 66 行（改前 55 行）；新增 NotifKeepTest 36 行。新增代码只用于启动期参数定位与边界测试；Hook 回调不增加反射或参数扫描。
+
+### 规范读证
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 修复：AMS 广播入口零命中不得报告推送已挂载（2026-12-16）
 
 ### 原因与影响
