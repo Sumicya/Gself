@@ -39,8 +39,10 @@
 
 ### 验收状态
 - 先前分支提交 `b5886e72cf880400132fb16c08caca6dfbee0f3a` 的 Actions `49764420499` 成功；该运行覆盖当时的规范检查、死代码扫描、单元测试、APK 构建、APK 检查和清理。
-- 当前工作分支头 `7345eb126076e642afbe1137edac198ba50bfc86` 比 `main@8820d11ec7add60c731f387d5294fed89142ec5b` 超前 8 个提交、落后 0 个提交；当前头提交是文档记录提交，尚无该 SHA 对应的 CI 运行。
+- 读取代码基线时，工作分支头为 `7345eb126076e642afbe1137edac198ba50bfc86`，当时比 `main@8820d11ec7add60c731f387d5294fed89142ec5b` 超前 8 个提交、落后 0 个提交。
 - Actions `49777352508`（提交 `97d4365f872db19321f515ffb8bdc33827bee86a`）构建与清理两个 job 均成功：死代码扫描 0 问题；规范检查 0 问题；`./gradlew test assembleDebug` 成功（27 秒）；APK 检查通过（651,303 B，Dex 243,888 B，原生库 381,024 B 且 STORED，GPL 许可随包，图标两层齐）；Artifact `Gself-26.12.16.2.152` 已上传，压缩产物 314,823 B，ID `16987994282`，保留 5 天。
+- Actions `49777637192`（提交 `6ba4c6a8dbfc1797a59396c4bdffd70c826fa901`）再次通过：死代码扫描 0 问题；规范检查 0 问题；`./gradlew test assembleDebug` 成功（30 秒）；APK 检查通过（651,303 B，Dex 243,888 B，原生库 381,024 B 且 STORED，GPL 许可随包，图标两层齐）；Artifact `Gself-26.12.16.2.153` 已上传，314,826 B，ID `16989265712`。构建与清理 job 均成功；清理保留最新 5 条运行记录及 1 个 artifact，删除旧 artifact `16987994282` 和超限运行 2 条。
+- 随后工作分支头 `a26ff3c67fbbfebd32e64b94d242da2b7d87c9c5` 只重述 `tools/cleanup.py` 的等待注释，没有改可执行语句；该 SHA 没有独立 CI 运行。该头相对 `main@8820d11ec7add60c731f387d5294fed89142ec5b` 超前 11 个提交、落后 0 个提交。
 
 ## 安全：固定 Gself GitHub Actions 依赖提交（2026-12-16）
 
