@@ -1,3 +1,19 @@
+## 修复：AMS 广播入口零命中不得报告推送已挂载（2026-12-16）
+
+### 原因与影响
+- `PushWake.kt` 原先把 `hookBroadcastEntries()` 返回的数量直接赋给 `hooked`；当 ROM 的 AMS 没有匹配到任何带 `Intent` 的广播重载时，安装块仍正常返回，`install()` 因而返回 true，日志会误报「推送达标」，实际却没有任何推送入口被 Hook。
+- 现在将「至少成功挂载一个入口」设为安装成功的不变量。零命中会抛出 `IllegalStateException`，由既有 `install()` 隔离并记录 `hook skip`，外层明确报告推送唤醒不可用；不会改变任何已成功匹配的 ROM 上的广播行为，也不增加广播热路径工作量。
+- 影响范围仅为 Gself system_server 启动时的 AMS 挂载判定与诊断日志；不改 Hook 目标、Intent 标志、作用域、权限或包身份。
+
+### 测试与回滚
+- 新增反例测试：正数挂载数通过，零挂载数必须失败。执行 `./gradlew test`；推送后由现有 Actions 执行完整规范检查、测试、APK 构建与 APK 检查。
+- 回滚：在本分支对本提交执行 `git revert <本提交 SHA>`，再按同一测试链复验；不需要强推。
+- 行数（`wc -l` 口径）：PushWake 73 行（改前 67 行）；PushTest 129 行（改前 119 行）。新增行只承载启动期挂载不变量及其反例测试；热路径不变。
+
+### 规范读证
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 重构重写：拆分 Fixes / 统一限流闸 / 修 unfreeze 失败分支（2026-12-11，规范 `d7ac4910b7` / selfs `c84adc066e`）
 
 ### 后续硬项复核（2026-12-13）

@@ -42,6 +42,12 @@ private fun Hook.hookBroadcastEntries(): Int {
             hooked++
         }
     }
+    return requireBroadcastHookCount(hooked)
+}
+
+/** A successful install must include at least one real AMS broadcast hook. */
+internal fun requireBroadcastHookCount(hooked: Int): Int {
+    check(hooked > 0) { "AMS 上没有找到带 Intent 参数的广播入口" }
     return hooked
 }
 
