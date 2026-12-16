@@ -1,3 +1,20 @@
+## 修正：Gboard 查询选择条件的空安全编译错误（2026-12-16）
+
+### 原因与影响
+- 上一提交的参数副本改写逻辑将 `selection` 声明为 `String?`，随后在占位符计数循环中直接用 `selection[i]`；CI 的 Kotlin 编译器正确拒绝了这个可空访问。
+- 现在将缺失选择条件归一为空字符串，索引结果自然为 -1，只有实际命中标记时才进入字符扫描。没有查询条件时原样 `proceed()`，不改变其他路径。
+- 这是本次重构引入的编译错误修正；不改变功能目标、参数副本策略或运行时热路径。
+
+### 测试与回滚
+- 验证：由现有 Actions 重跑完整 `test assembleDebug`、APK 入口/原生库/许可/图标/体积检查与清理任务。
+- 回滚：`git revert <本提交 SHA>`；不需要强推。
+- 行数（`wc -l` 口径）：Gboard 89 行（改前 89 行）；只替换两行，不增加代码行。
+
+### 规范读证
+- libxposed API 102 文档明确说明 `Chain.getArgs()` 不可变，参数修改必须通过 `proceed(Object[])`：https://libxposed.github.io/api/io/github/libxposed/api/XposedInterface.Chain.html
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 修正：通知原因测试夹具显式声明 JVM 数组类型（2026-12-16）
 
 ### 原因与影响

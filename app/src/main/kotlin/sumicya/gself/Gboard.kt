@@ -67,9 +67,9 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     val forwarded = args.toTypedArray()
     var changed = false
 
-    val selection = args[2] as? String
+    val selection = args[2] as? String ?: ""
     val selectionArgs = args[3] as? Array<String>
-    val marker = selection?.indexOf("timestamp >= ?") ?: -1
+    val marker = selection.indexOf("timestamp >= ?")
     if (marker >= 0 && selectionArgs != null) {
         var placeholders = 0
         for (i in 0 until marker) if (selection[i] == '?') placeholders++
