@@ -1,68 +1,56 @@
 package sumicya.gself
 
 import android.net.Uri
-
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 
-/** Gboard 剪贴板（自 [chenyue404/GboardHook] 移植，GPL-3.0）：改剪切板显示个数与过期时间。 */
-private const val CLIP_NUM = 10
-// 上游默认 3 天；这里按「实际不限时长」处理：时间下限直接给 long 最小值，等价于关掉过期过滤。
-// 不用「100 年」魔数：当前毫秒数减 100 年已是负 epoch，哨兵值比魔数干净。
-private const val CLIP_TIME_FLOOR = Long.MIN_VALUE
+private const val CLIPBOARD_LIMIT = 10
+private const val CLIPBOARD_TIME_FLOOR = Long.MIN_VALUE
+private const val CLIPBOARD_PROVIDER =
+    "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider"
+private val CLIPBOARD_FLAGS = setOf(
+    "enable_clipboard_entity_extraction",
+    "enable_clipboard_query_refactoring",
+)
 
-fun Hook.gboardFixes() {
-    System.loadLibrary("dexkit")
-
-    // 1) ClipboardContentProvider#query：改写时间下限与写死的 limit 5。
-    //    与下面的 readConfig 是两个独立功能，用 runCatching 隔开：Gboard 改版导致 query 类名/签名
-    //    变了只跳过这一个，不能连累 readConfig（否则整组中断，另一个功能也白丢）。
-    runCatching {
-        val provider = classOf("com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider")
-        val query = find(
-            provider, "query",
-            Uri::class.java, Array<String>::class.java, String::class.java,
-            Array<String>::class.java, String::class.java,
-        )
-        hook(query) { chain ->
-            val forwarded = rewriteClipboardQueryArgs(chain.args)
-            if (forwarded == null) chain.proceed() else chain.proceed(forwarded)
+internal object GboardHooks {
+    fun installQuery(runtime: HookRuntime) {
+        val provider = runtime.type(CLIPBOARD_PROVIDER)
+        val target = runtime.method(provider, "query") {
+            it.parameterTypes.contentEquals(
+                arrayOf(
+                    Uri::class.java, Array<String>::class.java, String::class.java,
+                    Array<String>::class.java, String::class.java,
+                ),
+            )
         }
-        traceOnBoot(api, "Gboard 剪贴板 query Hook 已安装")
-    }.onFailure { traceOnBoot(api, "Gboard query hook 跳过：$it") }
+        runtime.hook(target) { chain ->
+            val rewritten = rewriteClipboardQueryArgs(chain.args)
+            if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
+        }
+    }
 
-    // 2) 把两个剪贴板特性开关写死成 false（不然 limit 永远是 100，查出来却只有 5 个）
-    DexKitBridge.create(loader, true).use { bridge ->
-        val readConfig = bridge.findMethod(
-            FindMethod.create().matcher(
-                MethodMatcher.create().usingStrings("Invalid flag: ").returnType(Any::class.java),
-            ),
-        ).singleOrNull()?.getMethodInstance(loader)
-        if (readConfig != null) {
-            hook(readConfig) { chain ->
-                val self = chain.thisObject
-                val name = if (self == null) "" else runCatching {
-                    field(self.javaClass, "a").get(self).toString()
-                }.getOrDefault("")
-                if (name == "enable_clipboard_entity_extraction" || name == "enable_clipboard_query_refactoring") {
-                    false
-                } else {
-                    chain.proceed()
-                }
+    fun installConfig(runtime: HookRuntime) {
+        DexKitLibrary.load()
+        DexKitBridge.create(runtime.loader, true).use { bridge ->
+            val matches = bridge.findMethod(
+                FindMethod.create().matcher(
+                    MethodMatcher.create().usingStrings("Invalid flag: ").returnType(Any::class.java),
+                ),
+            )
+            check(matches.size == 1) { "Gboard readConfig 候选数为 ${matches.size}，拒绝猜测" }
+            val target = matches.single().getMethodInstance(runtime.loader)
+            val flagField = runtime.field(target.declaringClass, "a")
+            check(flagField.type == String::class.java) { "Gboard flag 字段类型变化：${flagField.type.name}" }
+            runtime.hook(target) { chain ->
+                val flag = chain.thisObject?.let { flagField.get(it) as? String }
+                if (flag != null && flag in CLIPBOARD_FLAGS) false else chain.proceed()
             }
-            traceOnBoot(api, "Gboard 剪贴板 readConfig Hook 已安装")
-        } else {
-            traceOnBoot(api, "Gboard 剪贴板：未定位到 readConfig，跳过")
         }
     }
 }
 
-
-/**
- * Chain.args is immutable. Build a separate argument array for proceed(Object[]) and copy
- * selectionArgs so the caller's original query state is not mutated.
- */
 internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     if (args.size < 5) return null
     val forwarded = args.toTypedArray()
@@ -72,19 +60,39 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     val selectionArgs = args[3] as? Array<String>
     val marker = selection.indexOf("timestamp >= ?")
     if (marker >= 0 && selectionArgs != null) {
-        var placeholders = 0
-        for (i in 0 until marker) if (selection[i] == '?') placeholders++
-        if (placeholders in selectionArgs.indices) {
-            val copy = selectionArgs.copyOf()
-            copy[placeholders] = CLIP_TIME_FLOOR.toString()
-            forwarded[3] = copy
+        val placeholderIndex = sqlPlaceholderCount(selection, marker)
+        if (placeholderIndex in selectionArgs.indices) {
+            forwarded[3] = selectionArgs.copyOf().also {
+                it[placeholderIndex] = CLIPBOARD_TIME_FLOOR.toString()
+            }
             changed = true
         }
     }
 
     if (args[4] == "timestamp DESC limit 5") {
-        forwarded[4] = "timestamp DESC limit $CLIP_NUM"
+        forwarded[4] = "timestamp DESC limit $CLIPBOARD_LIMIT"
         changed = true
     }
     return if (changed) forwarded else null
+}
+
+internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
+    var count = 0
+    var quote: Char? = null
+    var i = 0
+    while (i < endExclusive && i < sql.length) {
+        val char = sql[i]
+        if (quote != null) {
+            if (char == quote) {
+                if (i + 1 < endExclusive && sql[i + 1] == quote) i++ else quote = null
+            }
+        } else {
+            when (char) {
+                '\'', '"', '`' -> quote = char
+                '?' -> count++
+            }
+        }
+        i++
+    }
+    return count
 }

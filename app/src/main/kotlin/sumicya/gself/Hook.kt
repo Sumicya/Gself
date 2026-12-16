@@ -1,71 +1,96 @@
 package sumicya.gself
 
-import java.lang.reflect.Constructor
+import android.util.Log
+import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedInterface.Chain
+private const val TAG = "Gself"
 
-/**
- * Xposed hook 基建：按名字运行期查找 ROM 私有类/方法，找不到就跳过这一组。
- *
- * 拦截只有一个原语 [hook]：是否调 `chain.proceed()`、是否改返回值，都由 lambda 决定。
- * 类/方法查不到 = 这台设备没这个 ROM 特性，[install] 记一条 `hook skip` 就跳过；
- * 拦截器自己抛的异常不吞，交给框架（module.prop 的 protective 模式）。
- */
-class Hook(val api: XposedInterface, val loader: ClassLoader) {
-
-    /** 登记一组挂载点；组内任何一处失败只影响这一组。返回这一组是否整组装上。 */
-    fun install(name: String, block: Hook.() -> Unit): Boolean = try {
+internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
+    fun install(name: String, block: HookRuntime.() -> Unit): Boolean = try {
         block()
+        bootLog(api, "已安装：$name")
         true
-    } catch (t: Throwable) {
-        trace("hook skip $name: $t")
-        // 挂载点失败是 ROM 不匹配的直接证据，落盘才留得住（logcat 主 buffer 几分钟就转掉）。
-        runCatching { api.log(android.util.Log.INFO, "Gself", "[gself] hook skip $name: $t") }
+    } catch (error: Throwable) {
+        if (error is VirtualMachineError || error is ThreadDeath) throw error
+        bootError(api, name, error)
         false
     }
 
-    /** 加载类；不存在抛 [Missing]，由 [install] 降级成一条日志。 */
-    fun classOf(name: String): Class<*> = try {
-        Class.forName(name, false, loader)
-    } catch (e: ClassNotFoundException) {
-        throw Missing(name, e)
+    fun type(name: String): Class<*> = Class.forName(name, false, loader)
+
+    fun methods(owner: Class<*>, name: String, accept: (Method) -> Boolean = { true }): List<Method> =
+        owner.declaredMethods.filter { it.name == name && accept(it) }.onEach { it.isAccessible = true }
+
+    fun method(owner: Class<*>, name: String, accept: (Method) -> Boolean = { true }): Method {
+        val found = methods(owner, name, accept)
+        check(found.size == 1) { "${owner.name}#$name 匹配到 ${found.size} 个方法，拒绝猜测重载" }
+        return found.single()
     }
 
-    /** 加载类；不存在返回 null（「A 类不在就试 B 类」用）。 */
-    fun classIfExists(name: String): Class<*>? = runCatching { classOf(name) }.getOrNull()
-
-    /** 按名字找方法；省略 [params] 表示取参数最多的重载（ROM 逐版本往尾部加参数）。 */
-    fun find(clazz: Class<*>, name: String, vararg params: Class<*>): Method =
-        clazz.declaredMethods
-            .filter { it.name == name && (params.isEmpty() || it.parameterTypes.contentEquals(params)) }
-            .maxByOrNull { it.parameterCount }
-            ?.also { it.isAccessible = true }
-            ?: throw NoSuchMethodError("${clazz.name}#$name")
-
-    /** 参数最多的构造器。 */
-    fun ctor(clazz: Class<*>): Constructor<*> =
-        clazz.declaredConstructors.maxByOrNull { it.parameterCount }
-            ?.also { it.isAccessible = true }
-            ?: throw NoSuchMethodError("${clazz.name}#<init>")
-
-    /** 找字段，沿继承链向上。 */
-    fun field(clazz: Class<*>, name: String): Field {
-        var c: Class<*>? = clazz
-        while (c != null) {
-            c.declaredFields.firstOrNull { it.name == name }?.let { return it.apply { isAccessible = true } }
-            c = c.superclass
+    fun field(owner: Class<*>, name: String): Field {
+        var current: Class<*>? = owner
+        while (current != null) {
+            current.declaredFields.firstOrNull { it.name == name }?.let {
+                it.isAccessible = true
+                return it
+            }
+            current = current.superclass
         }
-        throw NoSuchFieldError("${clazz.name}#$name")
+        throw NoSuchFieldException("${owner.name}#$name")
     }
 
-    /** 唯一的拦截原语。 */
-    fun hook(target: Executable, body: (Chain) -> Any?): Executable =
-        target.also { api.hook(it).intercept { chain -> body(chain) } }
+    fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle =
+        api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept { chain -> body(chain) }
 
-    /** 目标类在这台 ROM 上不存在。继承 [Error]：只 catch 它，不吞别的异常。 */
-    class Missing(name: String, cause: Throwable) : Error(name, cause)
+    fun hookAll(
+        targets: Iterable<Executable>,
+        body: (Executable, XposedInterface.Chain) -> Any?,
+    ): List<XposedInterface.HookHandle> {
+        val handles = ArrayList<XposedInterface.HookHandle>()
+        try {
+            targets.forEach { target -> handles += hook(target) { chain -> body(target, chain) } }
+            check(handles.isNotEmpty()) { "没有可安装的 Hook 目标" }
+            return handles
+        } catch (error: Throwable) {
+            handles.forEach { runCatching { it.unhook() } }
+            throw error
+        }
+    }
+}
+
+internal fun bootLog(api: XposedInterface, message: String) {
+    Log.i(TAG, message)
+    runCatching { api.log(Log.INFO, TAG, "[gself] $message") }
+}
+
+internal fun bootError(api: XposedInterface, group: String, error: Throwable) {
+    Log.e(TAG, "Hook 组失败：$group", error)
+    runCatching { api.log(Log.ERROR, TAG, "[gself] Hook 组失败：$group", error) }
+}
+
+internal fun eventLog(message: String) {
+    Log.d(TAG, message)
+}
+
+internal fun intentParameterIndex(types: Array<Class<*>>, names: Array<String?>): Int? {
+    val candidates = types.indices.filter { types[it].name == "android.content.Intent" }
+    val named = candidates.filter { names.getOrNull(it) == "intent" }
+    return when {
+        named.size == 1 -> named.single()
+        candidates.size == 1 -> candidates.single()
+        else -> null
+    }
+}
+
+internal fun namedOrTypedIndex(
+    types: Array<Class<*>>, names: Array<String?>, name: String, type: Class<*>, fallback: Int? = null,
+): Int? {
+    val named = types.indices.filter { types[it] == type && names.getOrNull(it) == name }
+    if (named.size == 1) return named.single()
+    if (named.size > 1) return null
+    return fallback?.takeIf { types.getOrNull(it) == type }
 }

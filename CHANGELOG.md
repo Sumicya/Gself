@@ -1,3 +1,34 @@
+## 完整重写 Gself 功能核心（2026-12-16）
+
+### 需求记录与四问
+- **需求**：用户明确授权完整重写 Gself，不再以最小改动为约束。范围覆盖推送、通知、ColorOS、通行密钥、Gboard、Hook 生命周期、反射定位、失败隔离、测试与交付文档。
+- **顶尖实践还会补什么**：以真实 GMS UID 验证发送者，拒绝只凭可伪造的 FCM action 放行；每组 Hook 使用保护异常模式并独立报告；反射候选不唯一时 fail-closed；多 Hook 安装部分失败时回滚已安装句柄。
+- **原始材料**：生效规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`，GLOBAL.md blob `e9cb261d964362e61de09e1241b045808295aa1f`（18,603 B）；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`；libxposed API 102 Chain/HookBuilder；AOSP Android 16 AMS 与 NMS；原始上游 `kooritea/fcmfix@e5ba88a668b4b4999bbbd39eefd9236749ed2370`；GboardHook 文件 blob `7aca65842a9d36780a7ba4feae30221e3500007b`；GooglePasswordManagerUnlock 文件 blob `84c5f2440e7705d679f3cbc0b232b7775eb5233e`。
+- **方法与工具**：先读完原实现、调用点、测试、Gradle、混淆规则、作用域、工作流与盲区；保留包身份与功能契约，重写核心；通过 GitHub Actions 执行 deadcode、规范检查、JUnit、APK 构建和 APK 检查。
+- **外部判据**：CI 全部 job 成功；测试数不得减少；FCM 必须同时满足真实 GMS UID、推送 action、显式目标；ROM 私有签名不匹配时不篡改系统调用；真机日志与功能结果分别验收。
+
+### 上游与规范读证
+- 原始上游 `kooritea/fcmfix` 最新提交 `e5ba88a668b4b4999bbbd39eefd9236749ed2370`，内容仅补 MIT License；最近功能提交 `b366825a1922c0f315efd4759f6c3eb58540dd74`。本轮不额外移植增强 Fork 的未验证 ROM Hook。
+- 现行规范附录 A 读取/读证：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
+### 完整重写内容
+- `app/src/main/kotlin/sumicya/gself/Hook.kt`：以 HookRuntime 统一类/字段/方法定位、保护模式 Hook、成功与失败日志；不再用“取参数最多的重载”作为通用猜测。
+- `XposedMain.kt`：按 system_server、GMS、Gboard 进程分发功能；system_server 各功能组独立安装。
+- `Push.kt`、`PushWake.kt`：只信任真实 GMS appId（跨 Android 用户按 appId 比对），要求 FCM action 和显式目标；标志已存在时仍执行解冻，修正旧实现把“已带标志”误当作“不需要解冻”的路径。AMS 不可用时再尝试 BroadcastController。
+- `Oplus.kt`：拆分自启动、代理、解冻、Hans 和防火墙逻辑；shouldPreventSendReceiverReal 不再无条件返回 false，只对真实 GMS FCM 广播放行；shouldProxy 按已知 8 参类型布局匹配并核对调用者、Intent 目标和 action；解冻方法按精确 3/4 参类型选择；Google 防火墙仅在 ColorOS 电池元数据声明用户开关不可用时阻止 Google 包的拒绝规则；电池限制广播要求 callerPackage 与实际 UID 同时匹配。
+- `NotifKeep.kt`：保留 reason=5 单一策略，重写方法定位与热路径，不拦 ColorOS 私有 reason。
+- `Gms.kt`：DexKit 唯一候选检查；解析器与来源构造器 Hook 采用事务式安装，部分失败会撤销已装句柄；弱引用保存 origin。
+- `Gboard.kt`：查询和开关 Hook 独立；读取 flag 字段在安装期解析；SQL 占位符计数忽略字符串字面量中的问号；继续使用不可变参数副本和 selectionArgs 副本。
+- `LogGate.kt`：前 N 次直接放行，之后 CAS 限流；安装结果写 LSPosed 持久日志，热路径仅写 logcat。
+- `app/proguard-rules.pro`：删除已不存在的 Hook$Missing keep 规则，只固定框架入口类。
+- `README.md`、`tools/blindspots.json`：同步新的可信发送者边界、Hook 日志位置和 Android 17/ColorOS OTA 未验证项。
+- 测试保留原 29 项并增加到 34 项：新增 Hook 参数定位反例、SQL 引号问号、GMS appId 跨用户和明确的拒绝歧义测试。没有删除原有测试类。
+
+### 风险与待验收
+- 当前设备旧日志证明原版 system_server AMS、FCM、ColorOS unfreeze 路径曾运行；不证明新实现兼容。新实现增加 GMS UID 校验，必须确认目标 ROM 的 ProcessRecord/BroadcastRecord 调用身份读取成功。
+- Oplus 私有签名、GMS DexKit 候选和 Gboard query/readConfig 仍须在 Android 17 真机复验。CI 通过不等于真机行为已验证。
+- 本条对应代码与文档提交尚待创建及 Actions 结果；行数按规范要求的本地 `wc -l` 读数尚未取得，不在此伪报。
+
 ## 诊断: 持久记录 GMS 与 Gboard Hook 状态（2026-12-16）
 
 ### 需求记录与四问

@@ -5,66 +5,23 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class GoogleFirewallPolicyTest {
-
     private val googleAppIds = setOf(10_123, 10_456)
 
     @Test
-    fun dropsOnlyRejectAllRulesForGoogleAppsWhenTheirNetworkSwitchesAreUnavailable() {
-        assertTrue(
-            shouldDropGoogleFirewallReject(
-                uid = 10_123,
-                rule = 2,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = true,
-            ),
-        )
-        assertFalse(
-            shouldDropGoogleFirewallReject(
-                uid = 10_123,
-                rule = 1,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = true,
-            ),
-        )
-        assertFalse(
-            shouldDropGoogleFirewallReject(
-                uid = 10_123,
-                rule = 2,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = false,
-            ),
-        )
-        assertFalse(
-            shouldDropGoogleFirewallReject(
-                uid = 10_999,
-                rule = 2,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = true,
-            ),
-        )
+    fun dropsOnlyRejectRulesForGoogleAppsWhenNetworkSwitchesAreUnavailable() {
+        assertTrue(shouldDropGoogleFirewallReject(10_123, 2, googleAppIds, true))
+        assertFalse(shouldDropGoogleFirewallReject(10_123, 1, googleAppIds, true))
+        assertFalse(shouldDropGoogleFirewallReject(10_123, 2, googleAppIds, false))
+        assertFalse(shouldDropGoogleFirewallReject(10_999, 2, googleAppIds, true))
     }
 
     @Test
-    fun recognizesGoogleAppIdForSecondaryAndroidUsers() {
-        assertTrue(
-            shouldDropGoogleFirewallReject(
-                uid = 110_123,
-                rule = 2,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = true,
-            ),
-        )
+    fun recognizesSecondaryAndroidUsers() {
+        assertTrue(shouldDropGoogleFirewallReject(110_123, 2, googleAppIds, true))
     }
 
     @Test
-    fun ignoresInvalidUids() {
-        assertFalse(
-            shouldDropGoogleFirewallReject(
-                uid = -1,
-                rule = 2,
-                googleAppIds = googleAppIds,
-                batteryIgnoresGmsUserSet = true,
-            ),
-        )
+    fun rejectsInvalidUids() {
+        assertFalse(shouldDropGoogleFirewallReject(-1, 2, googleAppIds, true))
     }
 }

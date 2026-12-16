@@ -1,36 +1,21 @@
 package sumicya.gself
 
 import android.content.Intent
-
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
-/**
- * 推送判据表的唯一一份检查。判据是全模块的单一支点：判错了就是「对所有广播放行」或
- * 「一个都不放行」，两种都致命。
- *
- * 被测函数都只吃 String / Int，不碰 Android 对象，所以整张表能在 JVM 里直接验；
- * 挂载点只负责把 `Intent` 拆成这几个值。
- */
 class PushTest {
-
     private val receive = "com.google.android.c2dm.intent.RECEIVE"
-    private val target = "fork.risin42.nagramx"
-
-    /** 正常运行期广播的 flags：既没带 0x10 也没带 0x20。 */
     private val plain = 0x10000000
 
     @Test
     fun acceptsTheWholePushFamily() {
-        assertTrue(Push.isPush("com.google.android.c2dm.intent.RECEIVE"))
+        assertTrue(Push.isPush(receive))
         assertTrue(Push.isPush("com.google.android.c2dm.intent.REGISTRATION"))
         assertTrue(Push.isPush("com.google.firebase.MESSAGING_EVENT"))
         assertTrue(Push.isPush("com.google.firebase.INSTANCE_ID_EVENT"))
-        // 子串的全部意义：GMS / ROM 改名后判据不会跟着失效
         assertTrue(Push.isPush("com.google.android.c2dm.intent.RECEIVE2"))
         assertTrue(Push.isPush("com.google.firebase.messaging.DIRECT_BOOT_MESSAGE_RECEIVED"))
     }
@@ -44,86 +29,58 @@ class PushTest {
         assertFalse(Push.isPush("com.google.android.gms.action.RECONNECT"))
     }
 
-    /**
-     * 补标志的判据只看两样：推送族 + 还没带 0x20。
-     * 目标包名不在这层判（取包名比两次 contains 贵，全系统每条广播都进这个函数），
-     * 由 `waken` 在拿到 true 之后再取；「没有目标就不补」这条由 [targetOfRejectsEmpty] 钉住。
-     */
     @Test
     fun patchesOnlyPushesWithoutTheFlag() {
         assertTrue(Push.needsFlag(receive, plain))
-        assertFalse(Push.needsFlag(receive, plain or 0x20))
+        assertFalse(Push.needsFlag(receive, plain or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
         assertFalse(Push.needsFlag("android.intent.action.BOOT_COMPLETED", plain))
         assertFalse(Push.needsFlag(null, plain))
-        assertFalse(Push.needsFlag(receive, 0x20))
+        assertFalse(Push.needsFlag(receive, Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
     }
 
-    /** 有推送 action 但没有目标包名时不解冻：`waken` 拿到 null 就退出，不补标志也不解冻。 */
     @Test
-    fun targetOfRejectsEmpty() {
-        assertNull(Push.targetOf(null))
+    fun rejectsEmptyTargets() {
+        assertEquals(null, Push.targetOf(null))
     }
 
-    /**
-     * 为什么只挂一层：AOSP 的判据是 `(flags & (0x10 | 0x20)) == 0x10`（`Intent.java:10023`），
-     * 所以只要 0x20 在位，无论 0x10 在不在，答案都是 false。这里把那条规则本身钉在 JVM 上：
-     * 以后谁想把「再补一层语义」加回来，先看这条断言——加了也改变不了结果。
-     */
     @Test
     fun includeFlagAloneDefeatsExclude() {
-        fun excludesStopped(flags: Int): Boolean = (flags and (0x10 or 0x20)) == 0x10
-        assertTrue(excludesStopped(0x10))
-        assertFalse(excludesStopped(0x20))
-        // 关键一条：系统在 BroadcastController 里补上 0x10 之后，我们补的 0x20 仍然压住它
-        assertFalse(excludesStopped(0x10 or 0x20))
-        assertFalse(excludesStopped(0x10 or 0x20 or plain))
+        fun excludesStopped(flags: Int): Boolean =
+            (flags and (Intent.FLAG_EXCLUDE_STOPPED_PACKAGES or Intent.FLAG_INCLUDE_STOPPED_PACKAGES)) ==
+                Intent.FLAG_EXCLUDE_STOPPED_PACKAGES
+        assertTrue(excludesStopped(Intent.FLAG_EXCLUDE_STOPPED_PACKAGES))
+        assertFalse(excludesStopped(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+        assertFalse(excludesStopped(Intent.FLAG_EXCLUDE_STOPPED_PACKAGES or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
     }
 
-    /**
-     * 判据里写死的 0x20 必须与 `android.content.Intent` 的常量一致：
-     * 挂载点用常量补标志，判据用字面量算，两边漂了就是「补了却判不出」。
-     */
     @Test
     fun literalFlagsMatchIntentConstants() {
         assertEquals(0x10, Intent.FLAG_EXCLUDE_STOPPED_PACKAGES)
         assertEquals(0x20, Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-        assertFalse(Push.needsFlag(receive, Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
     }
 
-    /**
-     * `shouldProxy` 的实参里没有 Intent，只有散字符串。判据只能认推送族，不能「有字符串就算推送」，
-     * 也不能「不是字符串就算推送」——两个方向都会把整片广播挡在代理之外，等于退回旧的耗电形态。
-     */
     @Test
-    fun proxyCheckOnlyMatchesPushStrings() {
-        assertTrue(Push.anyPushAction(listOf<Any?>(null, 7, receive, target)))
-        assertTrue(Push.anyPushAction(listOf<Any?>("com.google.firebase.MESSAGING_EVENT")))
-        assertFalse(Push.anyPushAction(listOf<Any?>(null, 7, target, "android.intent.action.SCREEN_ON")))
-        assertFalse(Push.anyPushAction(listOf<Any?>()))
+    fun onlyPushActionsAreCandidatesForProxyBypass() {
+        assertTrue(Push.isPush(receive))
+        assertTrue(Push.isPush("com.google.firebase.MESSAGING_EVENT"))
+        assertFalse(Push.isPush("android.intent.action.SCREEN_ON"))
     }
 
-    /**
-     * `waken` 的提前返回依赖「已带 0x20 必不需要补」这个合取项；这里把 action / target 的
-     * 组合都过一遍钉住，谁删掉那个合取项这条就红，而不是让提前返回静默改语义。
-     */
     @Test
-    fun includeFlagNeverNeedsPatch() {
-        for (action in listOf(receive, "com.google.firebase.MESSAGING_EVENT",
-                              "android.intent.action.SCREEN_ON", null)) {
-            for (pkg in listOf(target, null, "")) {
-                for (flags in listOf(0x20, 0x20 or plain, 0x30)) {
-                    assertFalse(Push.needsFlag(action, flags),
-                        "带 INCLUDE 时不该需要补标志：action=$action target=$pkg flags=$flags")
-                }
+    fun trustedGmsAppIdWorksAcrossAndroidUsers() {
+        assertTrue(Push.isTrustedGmsUid(10_123, 10_123))
+        assertTrue(Push.isTrustedGmsUid(110_123, 10_123))
+        assertFalse(Push.isTrustedGmsUid(10_124, 10_123))
+        assertFalse(Push.isTrustedGmsUid(-1, 10_123))
+        assertFalse(Push.isTrustedGmsUid(10_123, -1))
+    }
+
+    @Test
+    fun onlyFlagAbsenceRequiresPatch() {
+        for (action in listOf(receive, "com.google.firebase.MESSAGING_EVENT", "android.intent.action.SCREEN_ON", null)) {
+            for (flags in listOf(0x20, 0x20 or plain, 0x30)) {
+                assertFalse(Push.needsFlag(action, flags))
             }
-        }
-    }
-
-    @Test
-    fun rejectsZeroBroadcastHooksAsAnInstallationFailure() {
-        assertEquals(3, requireBroadcastHookCount(3))
-        assertThrows(IllegalStateException::class.java) {
-            requireBroadcastHookCount(0)
         }
     }
 }

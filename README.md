@@ -2,56 +2,52 @@
 
 ## 是什么
 
-LSPosed 纯 Hook 模块（Android 16+ / API 36，bootloader 已解锁），把 Google 在国产 ROM 上被砍掉的语义补回来，五件事：
+LSPosed Hook 模块，面向 Android 16+（API 36+）及已 Root 设备。针对 Google 服务在 ColorOS 等 ROM 上的推送与后台限制，提供五项功能：
 
-| 组 | 补回什么 |
+| 功能 | 行为 |
 | --- | --- |
-| 推送 | 唤醒已停止（frozen / stopped）的应用 |
-| 通知 | 「包变化」不再清掉通知（只认 `reason=5`） |
-| ColorOS | 放行 Google 的防火墙与限制广播 |
-| 通行密钥 | 不限特权浏览器 |
-| Gboard | 剪贴板不限条数 |
+| FCM 推送 | 识别真实 GMS 进程发出的 FCM 广播，为显式目标补 stopped 标志并尝试解冻 |
+| 通知保留 | 忽略通知取消原因 `REASON_PACKAGE_CHANGED`（5） |
+| ColorOS | 处理 Oplus 广播代理、自启动、Hans GMS 限制和 Google 防火墙 |
+| 通行密钥 | 绕过 Google 密码管理器的特权浏览器来源允许列表 |
+| Gboard | 将剪贴板查询上限提高到 10 条，并取消时间下限 |
 
-无界面、无配置、不写文件——装上、勾作用域、重启。只在一台 Android 16 / ColorOS 真机上验证过；别的 ROM 上各挂载点独立 `hook skip`，推送之外的组可能不生效。通行密钥与 Gboard 剪贴板靠 DexKit 按字符串定位，宿主改版后可能定位失败（不影响推送）。许可 GPL-3.0-or-later，见 `LICENSE`（随 APK 附 `assets/LICENSE`）。本仓维护规范以 [Sumicya/selfs 的 GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md) 为准。
+模块没有桌面界面和用户配置。LSPosed 作用域为 `system`、`com.google.android.gms`、`com.google.android.inputmethod.latin`。缺失或不匹配的 ROM 挂载点独立失败，不影响其他功能。FCM 旁路只接受真实 GMS UID 和显式目标，不把普通应用伪造的 action 当作推送。
+
+通知保留只拦 reason 5，因此应用卸载、更新或禁用时可能暂时留下通知。ColorOS 私有类和方法随固件变化，必须以设备日志与实际行为验证。Hook 安装状态写入 LSPosed 模块日志；高频事件仅限流写入 logcat。
+
+许可：GPL-3.0-or-later，完整许可随 APK 附带。维护规范：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)。
 
 ## 从哪下
 
-本仓不发版、不打 tag，**包只从 GitHub Actions 的 artifact 取**，保留 5 天。产物名 `Gself-<版本>`。
-命令见下一节；浏览器路径见下一节末尾。
+本仓不发 Release、不打 tag。APK 由 GitHub Actions 构建，产物保留 5 天：
+
+[打开 Gself Actions](https://github.com/Sumicya/Gself/actions)
+
+打开最近一次成功运行，在页面底部的 Artifacts 下载 `Gself-<版本>.zip`，解压得到 APK。
 
 ## 装
 
-前提：Android 16+（API 36），已 root，已装 LSPosed（libxposed API 101+），bootloader 已解锁可侧载。
+前提：Android 16+、Root、LSPosed（libxposed API 101+）。
 
-包只从 Actions 取（本仓不发版、不打 tag），产物名 `Gself-<版本>`，默认落到 `Download` 根：
+将解压后的 APK 放到 `/storage/emulated/0/Download`，在 Root Shell 执行（把文件名替换为实际版本）：
 
-```bash
-cd /storage/emulated/0/Download
-gh api repos/Sumicya/Gself/actions/artifacts --jq \
-  '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id' \
-  | xargs -I{} gh api repos/Sumicya/Gself/actions/artifacts/{}/zip > Gself.zip
-unzip -o Gself.zip
-su -c "pm install -r $(find . -maxdepth 2 -name 'Gself-*.apk' | head -1)"
+```sh
+su -c "pm install -r /storage/emulated/0/Download/Gself-<版本>.apk"
 ```
 
-按 artifact id 直取，不用 `gh run download`：后者绑「最新一次运行」，而最新一次可能被取消
-（同一分支连推两次会取消前一次），取到空目录。**产物 id 是稳定的，运行序号不是。**
+在 LSPosed 中启用 Gself，确认三个作用域已勾选，然后重启设备。
 
-`sort_by(.created_at) | last` 而不是 `artifacts[0]`：接口不保证顺序，且要跳过 `expired: true`
-的过期产物（保留 5 天）。
+排查 Hook 安装状态：
 
-这套写的**没在手机上跑过**。开发沙箱到 `blob.core.windows.net` 的 302 跳转被 SSL 断连
-（curl exit 35），所以只验到「artifact id 取得到、`{id}/zip` 返回 302 到签名地址」这一步。
-
-浏览器路径：`https://github.com/Sumicya/Gself/actions` 打开最近一次成功运行，页面底部
-「Artifacts」栏点名字下载。**不要用 `/actions/artifacts`——那是 404**（2026-12-06 实测，
-2026-12-07 复核仍是 404）。
-
-在 LSPosed 里启用「Gself」，作用域勾 `system`、`com.google.android.gms`、Gboard（`scope.list` 已预选），重启。`system` 进程里的挂载只能靠重启生效，停用或卸载同样要重启一次。
+```sh
+su -c "grep -inE 'Gself|Gboard|通行密钥|Hook 组失败' /data/adb/lspd/log/modules_*.log | tail -100"
+```
 
 ## 删
 
-```bash
+```sh
 su -c "pm uninstall sumicya.gself"
-rm -rf /storage/emulated/0/Download/Gself-*
 ```
+
+停用或卸载后重启一次，使 system_server 中的 Hook 完全退出。
