@@ -1,3 +1,19 @@
+## 修正：通知原因测试夹具显式声明 JVM 数组类型（2026-12-16）
+
+### 原因与影响
+- CI 在编译 `NotifKeepTest.kt` 时发现 Kotlin 将混合的 `Class` 数组推断成协变交叉类型，无法传给 `Array<Class<*>>`；参数名数组也被推断为非空 `Array<String>`，与 `Array<String?>` 不符。
+- 为测试夹具显式声明 `Array<Class<*>>` 与 `Array<String?>`，不改生产代码、Hook 行为或运行时性能。
+- 上一轮 CI 失败原因是测试源码编译错误；生产 Kotlin 源码编译已通过。修复后重新运行完整测试和构建。
+
+### 测试与回滚
+- 验证：由现有 Actions 重跑 `./gradlew test assembleDebug`、规范自检、APK 检查。
+- 回滚：`git revert <本提交 SHA>`；不需要强推。
+- 行数（`wc -l` 口径）：NotifKeepTest 36 行（改前 36 行）；仅补充类型参数，不增加运行时代码。
+
+### 规范读证
+- 当前生效规范：`Sumicya/selfs@c3d94e76fed4e4320cfb281b931ab994a878e97c`，`GLOBAL.md` blob `4e418701059ae1aaa7f663f4aaca1131bfb6faa2`（17,954 B；本轮已读取）。
+- 附录 A 十份上游读证沿用 Gself 2026-12-13 已记录的采样，本轮未声称重新读取：DietrichGebert/ponytail `c0e8ebd941`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`（此前记录为未验证）；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 修复：Gboard 查询参数通过 proceed 副本传递（2026-12-16）
 
 ### 原因与影响
