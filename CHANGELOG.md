@@ -7,7 +7,7 @@
 
 ### 测试与回滚
 - 已通过 GitHub 官方 tag ref 与 annotated tag 元数据核对每个 SHA 对应的 v7/v6 标签。
-- 推送后由现有工作流完整执行规范自检、死代码扫描、单元测试、APK 构建与 APK 检查；结果待本轮 Actions 返回。
+- 实际验收：GitHub Actions [49764420499](https://github.com/Sumicya/Gself/actions/runs/49764420499) 全部成功，规范自检、死代码扫描、单元测试、APK 构建、APK 检查和清理均通过。产物版本 `26.12.16.2.151`，APK 651,299 B；Artifact ID `16983325324`（保留 5 天）。
 - 回滚：`git revert <本提交 SHA>`，恢复原标签引用；不需要强推。
 - 行数（`wc -l` 口径）：workflow 112 行（改前 112 行）；仅替换 4 处引用并加版本注释，无新增步骤。
 
