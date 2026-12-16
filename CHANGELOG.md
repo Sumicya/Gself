@@ -27,6 +27,7 @@
 - `app/src/main/kotlin/sumicya/gself/NotifKeep.kt`：优先按参数名定位 `reason`，平台剥除参数名时按 Android 16 AOSP 签名取最后一个 int 槽；不再把前面的 flags 值 5 误判为取消原因。
 - `app/src/test/kotlin/sumicya/gself/NotifKeepTest.kt`：覆盖参数名存在、参数名缺失、前置 flags 恰为 5、没有 int 参数四类边界。
 - `tools/check.py`、`tools/deadcode.py`、`tools/cleanup.py`、`tools/version.py` 与 `.github/workflows/build.yml`：将过期的旧版规范章节编号统一映射到现行 12 章结构；检查逻辑、构建步骤、权限和产物策略不变。
+- 复核补齐 `tools/cleanup.py` 两处等待规则注释：旧 §9 改为现行 §5；只修正规范指针，不改清理行为。
 - `README.md` 仍为「是什么／从哪下／装／删」四节，规范指针指向 `Sumicya/selfs/GLOBAL.md`；没有复制全局规则或改写历史事实。
 
 ### 代码与测试读数
@@ -39,7 +40,7 @@
 ### 验收状态
 - 先前分支提交 `b5886e72cf880400132fb16c08caca6dfbee0f3a` 的 Actions `49764420499` 成功；该运行覆盖当时的规范检查、死代码扫描、单元测试、APK 构建、APK 检查和清理。
 - 当前工作分支头 `7345eb126076e642afbe1137edac198ba50bfc86` 比 `main@8820d11ec7add60c731f387d5294fed89142ec5b` 超前 8 个提交、落后 0 个提交；当前头提交是文档记录提交，尚无该 SHA 对应的 CI 运行。
-- 本条新增的规范编号对齐尚待新提交 CI 验证；未把之前的成功运行冒充为本次改动的验收结果。
+- Actions `49777352508`（提交 `97d4365f872db19321f515ffb8bdc33827bee86a`）构建与清理两个 job 均成功：死代码扫描 0 问题；规范检查 0 问题；`./gradlew test assembleDebug` 成功（27 秒）；APK 检查通过（651,303 B，Dex 243,888 B，原生库 381,024 B 且 STORED，GPL 许可随包，图标两层齐）；Artifact `Gself-26.12.16.2.152` 已上传，压缩产物 314,823 B，ID `16987994282`，保留 5 天。
 
 ## 安全：固定 Gself GitHub Actions 依赖提交（2026-12-16）
 
