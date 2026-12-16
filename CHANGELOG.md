@@ -1,3 +1,22 @@
+## 诊断: 持久记录 GMS 与 Gboard Hook 状态（2026-12-16）
+
+### 需求记录与四问
+- **需求**：依据当前 selfs 规范与 Ponytail Ultra，继续检查 Gself；先解决设备日志无法区分 app 进程 Hook 成功、失败和未加载的问题。
+- **顶尖实践还会补什么**：让每个低频安装结果进入 LSPosed 持久模块日志，避免把 logcat 的缺失误判为 Hook 未执行。
+- **原始材料**：生效规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`；libxposed API 102 Chain 文档；设备日志；Gself 的 `Gboard.kt`、`Gms.kt`、`XposedMain.kt`。
+- **方法与工具**：按 Ponytail Ultra 先读调用链与测试，再只改已证实的诊断缺口；不引入依赖、抽象层或额外配置。GitHub Actions 执行现有死代码检查、规范检查、JUnit、APK 构建与 APK 检查。
+- **外部判据**：构建提交的 Actions 全部 job 成功；LSPosed 的 `modules_*.log` 能分别显示 GMS 通行密钥 Hook 与 Gboard query/readConfig Hook 的安装结果。
+
+### 本轮修订
+- `app/src/main/kotlin/sumicya/gself/Gms.kt`：通行密钥 Hook 成功后改用 `traceOnBoot`，将安装结果写入 LSPosed 持久模块日志。原先只写 `Log.d`，在当前设备日志采集方式下不可见。
+- `app/src/main/kotlin/sumicya/gself/Gboard.kt`：query Hook 成功、readConfig Hook 成功/未定位、query Hook 失败均改写入 LSPosed 持久模块日志；两条功能路径仍独立，失败隔离与 Hook 行为不变。
+- 不整体重写推送、通知、ColorOS 逻辑：设备日志已证实 AMS 三个广播重载、FCM RECEIVE 与 ColorOS unfreeze 路径实际触发；没有证据支持改写这些已工作的路径。
+- Ponytail Ultra 上游读证沿用本仓记录：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
+### 验收状态
+- 代码提交：`b6fde8f72b6fb204b735ea5a1d75715330b7cbc4`；Actions 运行 `49781160522`。本记录提交时构建仍在运行，最终结果以该运行完成状态为准。
+- 真机尚未安装本次新构建；既有设备日志只证明 system_server 侧路径，尚未证明 GMS 与 Gboard app 侧 Hook。新日志用于下一次设备复验，不把待验证写成成功。
+
 ## 同步现行规范并核对上游（2026-12-16）
 
 ### 需求记录与四问
