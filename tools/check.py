@@ -222,6 +222,18 @@ def strings(node: Any):
         yield node
 
 
+def line_count_contract() -> None:
+    """行数基线必须是 push 前提交或手动触发时的父提交，不能比较当前 main 与自身。"""
+    path = ROOT / '.github/workflows/build.yml'
+    source = path.read_text(encoding='utf-8')
+    if 'PUSH_BASE_SHA: ${{ github.event.before }}' not in source:
+        fail('附录 B', '行数统计未读取 push 前提交')
+    if 'git rev-parse HEAD^' not in source:
+        fail('附录 B', '手动触发缺少父提交基线')
+    if 'origin/main' in source:
+        fail('附录 B', '行数统计错误地把当前 origin/main 当作重构前基线')
+
+
 def workflow() -> None:
     names: dict[Any, list[str]] = {}
     for path in WORKFLOWS:
@@ -341,6 +353,7 @@ def main() -> int:
 
     self_check()
     workflow()
+    line_count_contract()
     scripts()
     docs()
     read_proof()

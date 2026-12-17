@@ -1,5 +1,5 @@
 # Gself 出包：push（改动产物面）与手动触发都出 debug APK，产物名 Gself-<五段版本>，留 5 天。
-# 号源见规范 §6：内容取产物 SHA-256，总序号取最新产物名总序号＋1（无产物才退回 run_number）。清理在独立 job，构建红了也照跑。
+# 号源见规范 §6：内容取产物 SHA-256，总序号取最新有效产物名总序号＋1（无产物从 1 起）；versionCode 独立使用 run_number。清理在独立 job，构建红了也照跑。
 name: build
 
 on:
@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: 取代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 2
 
       - name: 装 JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6
@@ -41,17 +43,29 @@ jobs:
         run: chmod +x gradlew
 
       - name: 读取重构前后 Kotlin 行数
+        env:
+          PUSH_BASE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          base="$PUSH_BASE_SHA"
+          if [[ -z "$base" || "$base" =~ ^0{40}$ ]]; then
+            base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          fi
+          if [[ -n "$base" ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          if [[ -n "$base" ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "::error::无法读取重构基线提交 $base"
+            exit 1
+          fi
           {
-            echo "基线：$(git rev-parse origin/main)"
+            echo "基线：${base:-无（首次提交）}"
             old_total=0
             new_total=0
             files=(app/src/main/kotlin/sumicya/gself/*.kt app/src/test/kotlin/sumicya/gself/*.kt)
             for file in "${files[@]}"; do
-              if git cat-file -e "origin/main:$file" 2>/dev/null; then
-                old=$(git show "origin/main:$file" | wc -l)
+              if [[ -n "$base" ]] && git cat-file -e "$base:$file" 2>/dev/null; then
+                old=$(git show "$base:$file" | wc -l)
               else
                 old=0
               fi
@@ -61,7 +75,11 @@ jobs:
               new_total=$((new_total + new))
             done
             printf 'Kotlin total before=%s after=%s delta=%+d\n' "$old_total" "$new_total" "$((new_total - old_total))"
-            old_tests=$(git grep -h '^[[:space:]]*@Test' origin/main -- app/src/test/kotlin | wc -l || true)
+            if [[ -n "$base" ]]; then
+              old_tests=$(git grep -h '^[[:space:]]*@Test' "$base" -- app/src/test/kotlin | wc -l || true)
+            else
+              old_tests=0
+            fi
             new_tests=$(grep -R -h '^[[:space:]]*@Test' app/src/test/kotlin | wc -l)
             printf 'JUnit tests before=%s after=%s delta=%+d\n' "$old_tests" "$new_tests" "$((new_tests - old_tests))"
           } | tee line-counts.txt

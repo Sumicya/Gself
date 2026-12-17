@@ -13,7 +13,7 @@ su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ## 2. 一次收集 Hook 安装结果
 
 ```sh
-su -c "grep -ihE 'Gself|已安装：|Hook 组失败|FCM 首次放行|keep notification|Gboard|通行密钥' /data/adb/lspd/log/modules_*.log | tail -160"
+su -c "grep -ihE 'Gself|已安装：|Hook 组失败|FCM 首次放行|keep notification|Gboard|通行密钥|unfreeze|Hans GMS' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
 
 按功能核对：
@@ -23,10 +23,10 @@ su -c "grep -ihE 'Gself|已安装：|Hook 组失败|FCM 首次放行|keep notifi
 | system_server 入口 | `Gself system_server：Android … / API …` |
 | AMS 广播链 | `已安装：AMS FCM 广播与 ColorOS 限制广播`、`广播入口：BroadcastController，已挂载`（或 AMS fallback） |
 | 通知保留 | `已安装：通知保留` |
-| Oplus 解冻 | `已安装：OplusProxyWakeLock 解冻` |
+| Oplus 解冻 | `已安装：OplusProxyWakeLock 解冻`；真实调用后出现 `Oplus unfreeze 调用成功：包名` |
 | Oplus 自启动 | `已安装：Oplus 自启动 FCM 闸门` |
 | Oplus 广播代理 | `已安装：Oplus 广播代理` |
-| Hans 限制 | `已安装：Hans GMS 限制` |
+| Hans 限制 | `已安装：Hans GMS 观察器限制`；策略查询缺失时允许出现明确的跳过日志 |
 | Google 防火墙 | `已安装：Oplus Google 防火墙` |
 | GMS 通行密钥 | `已安装：Google 通行密钥解限`、`通行密钥解限 Hook 已安装` |
 | Gboard 查询 | `已安装：Gboard 剪贴板查询` |
@@ -58,7 +58,7 @@ su -c "logcat -d -s OplusHansManager Gself | tail -100"
 判据：
 - 目标进程重新出现。
 - LSPosed 日志出现 `FCM 首次放行：包名`。
-- ColorOS 日志可见目标 UID 被解冻时，说明 ROM 的解冻调用也到达。
+- `Oplus unfreeze 调用成功：包名` 只证明反射调用正常返回，不证明 ROM 最终解冻状态；仍需观察目标进程和实际推送效果。
 
 首次放行日志是进程生命周期内的一条记录；后续 FCM 事件受限流控制。单独缺少后续逐条日志不代表没有执行。
 
