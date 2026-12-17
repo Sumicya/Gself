@@ -1,3 +1,13 @@
+## APK Manifest 版本元数据纳入构建验收（2026-12-17）
+
+- **触发需求**：规范已要求 APK 内 versionName 第五段与 versionCode 均等于对应 workflow run_number；此前 apkcheck.py 只核结构、体积、DEX、原生库、许可和图标，没有读取 AndroidManifest.xml 中实际编译出的版本字段。
+- **顶尖实践还会补什么**：不能只检查 Gradle 参数或 GITHUB_ENV；必须解析最终 APK 的二进制 Manifest，并将编译产物、CI 期望值和 workflow run_number 三方比较。
+- **原始材料**：tools/apkcheck.py、Android 二进制 XML chunk 格式、run 190 的 APK；规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf。
+- **方法与工具**：使用 Python 标准库 struct 解析 string pool 和 manifest start-element attributes，读取 versionName/versionCode；校验五段格式、末段与 versionCode 一致，并在 CI 环境存在 VERSION_NAME/VERSION_CODE 时逐一比对。无需新增第三方依赖。
+- **测试回归**：run 190 的 APK Manifest 实际读数为 versionName=26.12.17.4.190、versionCode=190；apkcheck.py 输出该读数并通过。CI run 50068494033 构建与清理均成功。
+- **外部判据**：对下载后的 APK 运行 `python3 tools/apkcheck.py /path/to/Gself-26.12.17.4.190.apk`，应输出实际版本字段且退出码为 0；修改 APK 任一版本字段或破坏 Manifest 解析时必须非零退出。
+- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
+
 ## 五段版本号末段绑定 CI run_number（2026-12-17）
 
 - **触发事故**：规范修订前 run 186 的 APK 被命名为 `26.12.17.4.7`，第五段来自历史产物序号，而 `versionCode` 为 186，造成同一构建两个总序号。
