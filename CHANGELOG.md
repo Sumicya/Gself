@@ -6,7 +6,7 @@
 - **方法与工具**：第四段仍由去版本号内容指纹判定；第五段直接使用 `RUN_NUMBER`；`write_env` 在写入环境前强制检查第五段等于 run_number，并把 `VERSION_CODE` 写成同值；规范扫描锁定生成表达式并拒绝旧的 artifact-sequence 算法。
 - **测试回归**：`tools/check.py` 检查新旧两种版本路径（最新产物内容复用与当日内容查重）都必须追加当前 run_number，并检查版本第五段与 versionCode 的同值约束。
 - **外部判据**：CI 成功后从 APK 元数据读取 `versionName`、`versionCode`，要求版本名第五段＝versionCode＝该 workflow run 的 `run_number`；失败 run 不产生 APK，不补号。
-- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；Ponytail Ultra DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67。
+- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 
 ## CI 重构基线与真机探针同步（2026-12-17）
 
