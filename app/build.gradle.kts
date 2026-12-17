@@ -33,7 +33,7 @@ android {
             isDebuggable = false
             isMinifyEnabled = true
             // Keep the two adaptive launcher XML resources; R8 still shrinks and optimizes code.
-            isShrinkResources = false
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

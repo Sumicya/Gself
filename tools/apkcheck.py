@@ -30,34 +30,41 @@ def has(blob: bytes, s: str) -> bool:
 
 
 def check_icon(z: zipfile.ZipFile, problems: list[str]) -> str:
-    """图标层核验。
-
-    2026-12-07：主人令「lsp 图标不取莫奈那就别用」，`<monochrome>` 声明与
-    `res/drawable/ic_launcher_monochrome.xml` 已删。所以这里从「核 monochrome 编进去了」
-    反过来：**核它没被编进去**。源文件删掉而 resources.arsc 仍登记该资源名，
-    说明删得不彻底（幽灵资源占体积、且声称支持主题图标而实际是空层）。
-
-    判据只看编译产物。AXML 字符串池可能是 UTF-8 或 UTF-16LE，两种都试。
-    """
+    """核验 APK 内实际保留的自适应图标，不依赖 R8 是否重命名资源文件。"""
     names = z.namelist()
-    anydpi = sorted(n for n in names if 'mipmap-anydpi-v26' in n)
-    layers = {n: (has(z.read(n), 'background'), has(z.read(n), 'foreground')) for n in anydpi}
-    mono_in_axml = [n for n in anydpi if has(z.read(n), 'monochrome')]
-    mono_in_arsc = 'resources.arsc' in names and has(z.read('resources.arsc'), 'ic_launcher_monochrome')
-    if len(anydpi) != 2:
-        resource_entries = sorted(n for n in names if n.startswith('res/'))
+    xml_entries = sorted(n for n in names if n.startswith('res/') and n.endswith('.xml'))
+    adaptive = [
+        n for n in xml_entries
+        if has(z.read(n), 'adaptive-icon')
+        and has(z.read(n), 'background')
+        and has(z.read(n), 'foreground')
+    ]
+    layers = {
+        n: (has(z.read(n), 'background'), has(z.read(n), 'foreground'))
+        for n in adaptive
+    }
+    arsc = z.read('resources.arsc') if 'resources.arsc' in names else b''
+    manifest = z.read('AndroidManifest.xml') if 'AndroidManifest.xml' in names else b''
+    launcher_refs = has(arsc, 'ic_launcher') and has(arsc, 'ic_launcher_round')
+    mono_in_xml = [n for n in xml_entries if has(z.read(n), 'monochrome')]
+    mono_in_arsc = has(arsc, 'ic_launcher_monochrome')
+    if len(adaptive) != 2:
         problems.append(
-            f'mipmap-anydpi-v26 应有 2 份，实际 {len(anydpi)}: {anydpi}；'
-            f'APK res/ 实际条目：{resource_entries}'
+            f'APK 应保留 2 份完整自适应图标，实际 {len(adaptive)}: {adaptive}；'
+            f'res/ 条目：{xml_entries}'
         )
-    if not all(all(v) for v in layers.values()):
-        problems.append(f'图标层缺 background/foreground：{layers}')
-    if mono_in_axml:
-        problems.append(f'monochrome 层已声明移除，但 AXML 里仍有：{mono_in_axml}')
+    if not launcher_refs:
+        problems.append('resources.arsc 未同时保留 ic_launcher 与 ic_launcher_round')
+    if not has(manifest, 'icon') or not has(manifest, 'roundIcon'):
+        problems.append('AndroidManifest.xml 缺 icon 或 roundIcon 属性')
+    if mono_in_xml:
+        problems.append(f'monochrome 层已声明移除，但编译 XML 里仍有：{mono_in_xml}')
     if mono_in_arsc:
-        problems.append('monochrome 源文件已删，resources.arsc 仍登记 ic_launcher_monochrome（幽灵资源）')
-    return f'anydpi-v26 {len(anydpi)} 份／两层齐={all(all(v) for v in layers.values())}／monochrome 残留={len(mono_in_axml)} 份、arsc={mono_in_arsc}'
-
+        problems.append('monochrome 源文件已删，resources.arsc 仍登记 ic_launcher_monochrome')
+    return (
+        f'自适应图标 {len(adaptive)} 份／两层齐={all(all(v) for v in layers.values())}'
+        f'／资源名齐={launcher_refs}／monochrome XML 残留={len(mono_in_xml)}、arsc={mono_in_arsc}'
+    )
 
 def main() -> int:
     apks = sys.argv[1:] or sorted(glob.glob('app/build/outputs/apk/debug/Gself-*.apk'))
