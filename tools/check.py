@@ -331,18 +331,22 @@ def self_check() -> None:
 
 
 def version_contract() -> None:
-    """构建前树指纹只是代理；产物哈希与安装版本号必须各自保持正确。"""
+    """第四段按内容判定；第五段与 versionCode 必须绑定同一个 run_number。"""
     source = (ROOT / 'tools/version.py').read_text(encoding='utf-8')
-    for required in ('产物 SHA-256', '代理'):
-        if required not in source:
-            fail('§6', f'tools/version.py 丢了「{required}」，内容判据退回纯树指纹')
     for required in (
+        'run_number = int(os.environ[\'RUN_NUMBER\'])',
         'VERSION_CODE={run_number}',
+        'int(version.rsplit(\'.\', 1)[1]) != run_number',
+        "kept = tag.rsplit('.', 1)[0] + f'.{run_number}'",
+        "version = f'{today}.{daily}.{run_number}'",
         'write_env(kept, run_number)',
         'write_env(version, run_number)',
     ):
         if required not in source:
-            fail('§6', f'tools/version.py 版本单调性契约缺失：{required}')
+            fail('§6', f'tools/version.py 版本号契约缺失：{required}')
+    for forbidden in ('base + 1', '总序号取最新产物名'):
+        if forbidden in source:
+            fail('§6', f'tools/version.py 仍使用旧总序号算法：{forbidden}')
 
 
 def main() -> int:

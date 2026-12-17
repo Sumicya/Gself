@@ -1,26 +1,13 @@
 #!/usr/bin/env python3
 """算版本号并写进 GITHUB_ENV：五段 `yy.m.d.当日号.总序号`。
 
-**号源是产物内容，不是运行次数**（规范「13 号源」，2026-11-28 起）：
-内容＝产物 SHA-256。与最新产物相同就重用该号，不同才涨当日号。
-纯文档、纯 `tools/`、纯 `.github/` 的改动不进包，产物哈希不变，也就不涨号。
+第四段当日号由去版本号后的产物内容决定：内容相同复用原日期和当日号，不同内容才增加当日号。
+第五段总序号固定等于 GitHub Actions `run_number`；`VERSION_CODE` 与第五段使用同一个值。
+失败运行会留下编号空档，不回填、不重排；同一 run 重跑沿用原编号。
 
-总序号取最新产物名里的总序号＋1，**不读运行历史**；没有产物则当日号和总序号都从 1 起。
-
-`VERSION_CODE` 例外：它必须单调递增，否则 Android 拒绝覆盖安装（装过 130 的机器装不上 1）。
-所以 `VERSION_CODE` 仍取 `run_number`，和五段名里的总序号**脱钩**——两者含义不同，
-前者是安装序，后者是内容序。
-
-为什么构建前只能用代理：版本号要作为 `versionName` 写进 APK，APK 的 SHA-256 又包含它，
-所以「产物哈希」在构建那一刻之前根本不存在，没法拿来判重。本脚本因此只做**构建前**这段：
-用「进包文件的树指纹」当**代理**，定候选号（内容同最新产物就复用其当日号，否则取新号）。
-
-代理会偏，实测记录（2026-12-02）：只改本文件里一个 `print` 前缀，不进包，
-APK 仍从 312,566 B 变成 312,564 B——因为 versionName 本身进了包，号变了内容就变了。
-也就是说**号与内容是互相决定的**：真判据是产物文件当场 `sha256sum`（§6 明写「不读接口字段」），
-树指纹只能缩小范围。产物上传后要拿文件重算一次哈希，与已有产物比，相同就说明该复用。
-
-取不到运行历史就非 0 退出：宁可不出包，也不退回「按运行次数编号」那种自欺的算法。
+纯文档、纯 `tools/`、纯 `.github/` 的改动不进包，去号内容不变，因而不增加当日号。
+构建前无法取得最终 APK SHA-256（versionName 本身写入 APK），因此用进包文件树指纹代理判定内容；
+产物上传后仍须对 APK 文件本身执行 sha256sum，作为实际产物身份和审计依据。
 """
 import hashlib
 import json
@@ -53,6 +40,8 @@ def fetch(endpoint: str, key: str) -> list:
 def write_env(version: str, run_number: int) -> None:
     if not re.fullmatch(SHAPE, version):
         sys.exit(f'版本不合五段不补零口径：{version}')
+    if int(version.rsplit('.', 1)[1]) != run_number:
+        sys.exit(f'版本第五段必须等于 run_number={run_number}：{version}')
     with open(os.environ['GITHUB_ENV'], 'a') as env:
         env.write(f'VERSION_NAME={version}\nVERSION_CODE={run_number}\n')
 
@@ -101,6 +90,8 @@ def all_artifacts(repo: str) -> list[dict]:
 def main() -> int:
     repo = os.environ['REPO']
     run_number = int(os.environ['RUN_NUMBER'])
+    if run_number < 1:
+        sys.exit(f'无效 GitHub Actions run_number：{run_number}')
     run_id = os.environ['RUN_ID']
     head = os.environ.get('GITHUB_SHA', '')
     today = local_day(datetime.now(TZ).isoformat())
@@ -108,15 +99,8 @@ def main() -> int:
     arts = [a for a in all_artifacts(repo) if a['name'].startswith(ARTIFACT + '-')]
     arts.sort(key=lambda a: (a['created_at'], a['id']), reverse=True)
 
-    # 总序号＝最新产物名里的总序号＋1，不读运行历史。
-    # 没有产物则当日号和总序号都从 1 起（§6，2026-12-05 起；旧版退回 run_number 已废）。
-    base = None
-    for a in arts:
-        tag = a['name'][len(ARTIFACT) + 1:]
-        if re.fullmatch(SHAPE, tag):
-            base = int(tag.rsplit('.', 1)[1])
-            break
-    total = base + 1 if base is not None else 1
+    # 第五段总序号直接绑定当前 workflow run_number；不从历史产物名推导。
+    # 历史产物只用于判定第四段当日号是否可复用。
 
     # 当日号复用：最新产物若与本次「进包内容」相同，就沿用它那天的 yy.m.d 与当日号。
     # 构建前拿不到产物哈希（版本名会写进产物，哈希依赖版本名），所以这里用进包路径的树指纹
@@ -137,8 +121,8 @@ def main() -> int:
         src_sha = src.get('head_sha')
         same = bool(src_sha) and re.fullmatch(SHAPE, tag) and fp_of(src_sha) == mine
         if same:
-            kept = tag.rsplit('.', 1)[0] + f'.{total}'
-            print(f'取号：内容同最新产物 {tag}，沿用其 yy.m.d 与当日号，总序号 {total}（最新产物 {base}＋1）→ {kept}')
+            kept = tag.rsplit('.', 1)[0] + f'.{run_number}'
+            print(f'取号：内容同最新产物 {tag}，沿用其日期和当日号；第五段绑定 run_number={run_number} → {kept}')
             write_env(kept, run_number)
             return 0
 
@@ -157,10 +141,10 @@ def main() -> int:
     if daily is None:
         daily = len(seen) + 1 if arts else 1
 
-    version = f'{today}.{daily}.{total}'
+    version = f'{today}.{daily}.{run_number}'
     print(f'取号（§6）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
           f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
-          f'当日号={daily} 总序号={total}（{"最新产物 " + str(base) + "＋1" if base is not None else "无产物，取 run_number"}）版本={version}')
+          f'当日号={daily} 总序号={run_number} 版本={version}')
     write_env(version, run_number)
     return 0
 

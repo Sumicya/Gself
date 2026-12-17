@@ -1,5 +1,5 @@
 # Gself 出包：push（改动产物面）与手动触发都出 debug APK，产物名 Gself-<五段版本>，留 5 天。
-# 号源见规范 §6：内容取产物 SHA-256，总序号取最新有效产物名总序号＋1（无产物从 1 起）；versionCode 独立使用 run_number。清理在独立 job，构建红了也照跑。
+# 号源见规范 §6：第四段按去版本号内容判定；第五段与 versionCode 均绑定 github.run_number。清理在独立 job，构建红了也照跑。
 name: build
 
 on:
@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check.py
 
-      - name: 算版本 yy.m.d.当日号.总序号
+      - name: 算版本 yy.m.d.当日号.CI总序号
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

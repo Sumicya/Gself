@@ -1,3 +1,13 @@
+## 五段版本号末段绑定 CI run_number（2026-12-17）
+
+- **触发事故**：规范修订前 run 186 的 APK 被命名为 `26.12.17.4.7`，第五段来自历史产物序号，而 `versionCode` 为 186，造成同一构建两个总序号。
+- **顶尖实践还会补什么**：版本名末段与安装序号应共用唯一单调来源；失败运行留下空档而不重排；重跑同一 workflow run 保持相同名称，避免同一 run 产生多套编号。
+- **原始材料**：`tools/version.py`、`tools/check.py`、`.github/workflows/build.yml`；全局规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；历史 run 186。
+- **方法与工具**：第四段仍由去版本号内容指纹判定；第五段直接使用 `RUN_NUMBER`；`write_env` 在写入环境前强制检查第五段等于 run_number，并把 `VERSION_CODE` 写成同值；规范扫描锁定生成表达式并拒绝旧的 artifact-sequence 算法。
+- **测试回归**：`tools/check.py` 检查新旧两种版本路径（最新产物内容复用与当日内容查重）都必须追加当前 run_number，并检查版本第五段与 versionCode 的同值约束。
+- **外部判据**：CI 成功后从 APK 元数据读取 `versionName`、`versionCode`，要求版本名第五段＝versionCode＝该 workflow run 的 `run_number`；失败 run 不产生 APK，不补号。
+- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；Ponytail Ultra DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67。
+
 ## CI 重构基线与真机探针同步（2026-12-17）
 
 - **触发证据**：main 上 run 185 的构建日志显示 Kotlin 与 JUnit 的“before/after”完全相同；工作流在 push 后读取 origin/main，而此时 origin/main 已指向本次提交，统计实际是在拿当前版本与自身比较。真机探针还残留旧 Hans 日志名，且没有区分解冻 Hook 安装与真实反射调用。
