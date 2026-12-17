@@ -30,6 +30,7 @@ private val emptyWorkSource = WorkSource()
 private val proxyWakeLock = AtomicReference<Any?>()
 private val unfreezeMethod = AtomicReference<Method?>()
 private val unfreezeFailed = AtomicBoolean()
+private val unfreezeSucceeded = AtomicBoolean()
 private val uidCache = ConcurrentHashMap<String, Int>()
 private val googleAppIdsCache = AtomicReference<Set<Int>?>()
 private val batterySwitchCache = AtomicReference<Boolean?>()
@@ -94,6 +95,9 @@ internal object OplusRuntime {
                 method.invoke(instance, uid, emptyWorkSource, WAKELOCK_TAG, WAKELOCK_OWNER)
             } else {
                 method.invoke(instance, uid, emptyWorkSource, WAKELOCK_TAG)
+            }
+            if (unfreezeSucceeded.compareAndSet(false, true)) {
+                eventLog("Oplus unfreeze 调用成功：$packageName")
             }
         } catch (error: Throwable) {
             if (unfreezeFailed.compareAndSet(false, true)) {

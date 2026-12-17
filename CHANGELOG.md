@@ -3,9 +3,9 @@
 - **触发证据**：Android 17 / API 37 真机日志显示，Hans GMS 限制组因 `OplusStartupStrategy#isGoogleRestricInfoOn(int)` 不存在而整组回滚；同组内两个 `OplusBgSceneManager` 观察器方法已成功解析，但未能保留。
 - **顶尖实践还会补什么**：OEM 私有 API 必须按能力拆分事务；可选方法缺失应显式降级，不应让已匹配的独立 Hook 一并回滚，也不能把未安装能力记为成功。
 - **原始材料**：真机 LSPosed 日志（2026-12-17 12:35:25）；`Oplus.kt`、`Hook.kt`、`OplusHookSelectionTest.kt`；规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`。
-- **方法与工具**：将 Hans 观察器屏蔽与策略查询覆盖拆成两个独立安装事务；策略类或精确签名缺失时记录明确的跳过日志，保留观察器 Hook；策略查询只接受 primitive `int -> boolean` 精确签名，拒绝猜测重载。
+- **方法与工具**：将 Hans 观察器屏蔽与策略查询覆盖拆成两个独立安装事务；策略类或精确签名缺失时记录明确的跳过日志，保留观察器 Hook；策略查询只接受 primitive `int -> boolean` 精确签名，拒绝猜测重载。Oplus 解冻反射调用增加一次性成功日志，区分“Hook 已安装”与“解冻方法实际被调用”。
 - **测试回归**：首轮 CI 的死码扫描识别出测试夹具中的无引用辅助方法；已移除该方法，保留重载歧义覆盖，避免为测试引入无效符号。
-- **外部判据**：新增精确签名与 ROM 缺失路径单元测试；CI 必须通过全部 JUnit、规范扫描、DEX/APK/原生库预算和产物检查。真机重启后须分别确认观察器与策略查询的实际日志；不将 CI 结果视为真机验收。
+- **外部判据**：CI run `49979479270`（commit `2f4daf8657f398acc4a4d02e67dc0091dfa1cf38`）全部成功：JUnit 48 项；Kotlin 1,460 行；规范与死码扫描问题 0；APK 501,365 B、DEX 83,968 B、原生库 381,024 B（STORED）；自适应图标两份且双层齐全；产物 ZIP 252,264 B。ZIP SHA-256 `5cc83715d82fbcb424dcf6c831dd827f1a3c43e62f7822724e097c32a95743d7`，APK SHA-256 `4219eab11ae11995260f78ac4a1b51adf267f8541f1cf36148b4d3d190a95b4d`。真机重启后须分别确认观察器、策略跳过与解冻调用日志；不将 CI 结果视为真机验收。
 - **上游读证**：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
 
 ## 最终产物复核：下载字节与 SHA-256（2026-12-17）
