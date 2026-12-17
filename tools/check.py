@@ -337,8 +337,8 @@ def version_contract() -> None:
         'run_number = int(os.environ[\'RUN_NUMBER\'])',
         'VERSION_CODE={run_number}',
         'int(version.rsplit(\'.\', 1)[1]) != run_number',
-        "kept = tag.rsplit('.', 1)[0] + f'.{run_number}'",
-        "version = f'{today}.{daily}.{run_number}'",
+        "kept = compose_version(tag.rsplit('.', 1)[0], run_number)",
+        "version = compose_version(f'{today}.{daily}', run_number)",
         'write_env(kept, run_number)',
         'write_env(version, run_number)',
     ):
