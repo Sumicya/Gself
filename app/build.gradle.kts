@@ -32,9 +32,7 @@ android {
             // keeping it debuggable silently ships the unoptimized DEX and defeats the size budget.
             isDebuggable = false
             isMinifyEnabled = true
-            // Keep the two adaptive launcher XML resources: apkcheck treats both layers as
-            // a distributable invariant. Their footprint is negligible beside the native DEXKit library.
-            isShrinkResources = false
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

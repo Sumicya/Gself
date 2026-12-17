@@ -45,7 +45,11 @@ def check_icon(z: zipfile.ZipFile, problems: list[str]) -> str:
     mono_in_axml = [n for n in anydpi if has(z.read(n), 'monochrome')]
     mono_in_arsc = 'resources.arsc' in names and has(z.read('resources.arsc'), 'ic_launcher_monochrome')
     if len(anydpi) != 2:
-        problems.append(f'mipmap-anydpi-v26 应有 2 份，实际 {len(anydpi)}: {anydpi}')
+        resource_entries = sorted(n for n in names if n.startswith('res/'))
+        problems.append(
+            f'mipmap-anydpi-v26 应有 2 份，实际 {len(anydpi)}: {anydpi}；'
+            f'APK res/ 实际条目：{resource_entries}'
+        )
     if not all(all(v) for v in layers.values()):
         problems.append(f'图标层缺 background/foreground：{layers}')
     if mono_in_axml:
