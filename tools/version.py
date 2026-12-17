@@ -139,7 +139,7 @@ def main() -> int:
         if same:
             kept = tag.rsplit('.', 1)[0] + f'.{total}'
             print(f'取号：内容同最新产物 {tag}，沿用其 yy.m.d 与当日号，总序号 {total}（最新产物 {base}＋1）→ {kept}')
-            write_env(kept, total)
+            write_env(kept, run_number)
             return 0
 
     # 当日号：今日产物里，与本次同内容的那个沿用它自己的当日号；不同内容则取「今日不同内容数＋1」。
@@ -161,7 +161,7 @@ def main() -> int:
     print(f'取号（§6）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
           f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
           f'当日号={daily} 总序号={total}（{"最新产物 " + str(base) + "＋1" if base is not None else "无产物，取 run_number"}）版本={version}')
-    write_env(version, total)
+    write_env(version, run_number)
     return 0
 
 if __name__ == '__main__':
