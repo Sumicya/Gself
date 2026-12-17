@@ -3,12 +3,10 @@ package sumicya.gself
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
-import java.util.Collections
-import java.util.WeakHashMap
 
 internal object PasskeyHook {
     private val lock = Any()
-    private val assertedOrigins = Collections.synchronizedMap(WeakHashMap<Any, String>())
+    private val assertedOrigins = WeakIdentityMap<Any, String>()
     @Volatile private var installed = false
 
     fun install(runtime: HookRuntime, apkPath: String) = synchronized(lock) {
@@ -45,14 +43,14 @@ internal object PasskeyHook {
         val handles = ArrayList<io.github.libxposed.api.XposedInterface.HookHandle>(constructors.size + 1)
         try {
             handles += runtime.hook(resolver) { chain ->
-                assertedOrigins[chain.thisObject] ?: chain.proceed()
+                chain.thisObject?.let { assertedOrigins[it] } ?: chain.proceed()
             }
             for ((constructor, index) in constructors) {
                 handles += runtime.hook(constructor) { chain ->
                     chain.proceed()
                     val instance = chain.thisObject
                     val origin = chain.args.getOrNull(index) as? String
-                    if (instance != null && !origin.isNullOrEmpty()) assertedOrigins[instance] = origin
+                    if (instance != null && !origin.isNullOrEmpty()) assertedOrigins.put(instance, origin)
                     null
                 }
             }
