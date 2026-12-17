@@ -27,6 +27,10 @@ android {
 
     buildTypes {
         configureEach {
+            // The debug variant is the distributable LSPosed module, not an interactive debugger target.
+            // AGP disables R8 optimization for debuggable builds even when minification is enabled;
+            // keeping it debuggable silently ships the unoptimized DEX and defeats the size budget.
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
