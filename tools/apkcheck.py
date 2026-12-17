@@ -17,6 +17,8 @@
 """
 import glob
 import os
+import re
+import struct
 import sys
 import zipfile
 
@@ -66,6 +68,128 @@ def check_icon(z: zipfile.ZipFile, problems: list[str]) -> str:
         f'／资源名齐={launcher_refs}／monochrome XML 残留={len(mono_in_xml)}、arsc={mono_in_arsc}'
     )
 
+def manifest_versions(blob: bytes) -> tuple[str, int]:
+    """从 APK 的二进制 AndroidManifest.xml 读取实际 versionName/versionCode。"""
+    if len(blob) < 8 or struct.unpack_from('<H', blob, 0)[0] != 0x0003:
+        raise ValueError('不是 Android 二进制 XML')
+
+    strings: list[str] = []
+    cursor = 8
+
+    def length8(offset: int) -> tuple[int, int]:
+        first = blob[offset]
+        if first & 0x80:
+            return ((first & 0x7f) << 8) | blob[offset + 1], 2
+        return first, 1
+
+    def length16(offset: int) -> tuple[int, int]:
+        first = struct.unpack_from('<H', blob, offset)[0]
+        if first & 0x8000:
+            second = struct.unpack_from('<H', blob, offset + 2)[0]
+            return ((first & 0x7fff) << 16) | second, 4
+        return first, 2
+
+    while cursor + 8 <= len(blob):
+        chunk_type, header_size, chunk_size = struct.unpack_from('<HHI', blob, cursor)
+        if header_size < 8 or chunk_size < header_size or cursor + chunk_size > len(blob):
+            raise ValueError(f'损坏的 XML chunk：offset={cursor} size={chunk_size}')
+
+        if chunk_type == 0x0001:
+            string_count, style_count, flags, strings_start, _ = struct.unpack_from(
+                '<IIIII', blob, cursor + 8
+            )
+            offsets_start = cursor + header_size
+            utf8 = bool(flags & 0x100)
+            data_start = cursor + strings_start
+            strings = []
+            for index in range(string_count):
+                offset = struct.unpack_from('<I', blob, offsets_start + index * 4)[0]
+                position = data_start + offset
+                if utf8:
+                    _, consumed = length8(position)
+                    position += consumed
+                    byte_length, consumed = length8(position)
+                    position += consumed
+                    end = position + byte_length
+                    if end > cursor + chunk_size:
+                        raise ValueError('UTF-8 string 超出 string pool')
+                    strings.append(blob[position:end].decode('utf-8'))
+                else:
+                    char_length, consumed = length16(position)
+                    position += consumed
+                    end = position + char_length * 2
+                    if end > cursor + chunk_size:
+                        raise ValueError('UTF-16 string 超出 string pool')
+                    strings.append(blob[position:end].decode('utf-16le'))
+
+        elif chunk_type == 0x0102:
+            if not strings:
+                raise ValueError('manifest start element 出现在 string pool 之前')
+            name_index = struct.unpack_from('<I', blob, cursor + 20)[0]
+            if name_index != 0xffffffff and strings[name_index] == 'manifest':
+                attribute_start, attribute_size, attribute_count = struct.unpack_from(
+                    '<HHH', blob, cursor + 24
+                )
+                if attribute_size < 20:
+                    raise ValueError(f'非法 manifest attribute size：{attribute_size}')
+                attributes = cursor + 16 + attribute_start
+                values: dict[str, object] = {}
+                for index in range(attribute_count):
+                    offset = attributes + index * attribute_size
+                    _, attribute_name, raw_value = struct.unpack_from('<III', blob, offset)
+                    value_size, _, data_type, data = struct.unpack_from('<HBBI', blob, offset + 12)
+                    if value_size < 8:
+                        raise ValueError('非法 typed value')
+                    name = strings[attribute_name]
+                    if data_type == 0x03:
+                        value: object = strings[data]
+                    elif data_type in (0x10, 0x11):
+                        value = data
+                    elif raw_value != 0xffffffff:
+                        value = strings[raw_value]
+                    else:
+                        value = data
+                    values[name] = value
+                version_name = values.get('versionName')
+                version_code = values.get('versionCode')
+                if not isinstance(version_name, str) or not isinstance(version_code, int):
+                    raise ValueError('manifest 缺少可解析的 versionName/versionCode')
+                return version_name, version_code
+
+        cursor += chunk_size
+
+    raise ValueError('AndroidManifest.xml 中没有 manifest start element')
+
+
+def check_version_metadata(blob: bytes, problems: list[str]) -> str:
+    """检查编译进 APK 的五段版本名末段、versionCode 和 CI 环境值一致。"""
+    try:
+        version_name, version_code = manifest_versions(blob)
+    except (ValueError, IndexError, struct.error, UnicodeDecodeError) as exc:
+        problems.append(f'无法读取 APK 版本元数据：{exc}')
+        return '版本元数据未验证'
+
+    match = re.fullmatch(
+        r'\d{2}\.(?:[1-9]|1[0-2])\.(?:[1-9]|[12]\d|3[01])\.[1-9]\d*\.([1-9]\d*)',
+        version_name,
+    )
+    if not match:
+        problems.append(f'APK versionName 不符合五段格式：{version_name}')
+    elif int(match.group(1)) != version_code:
+        problems.append(
+            f'APK versionName 第五段 {match.group(1)} 与 versionCode {version_code} 不一致'
+        )
+
+    expected_name = os.environ.get('VERSION_NAME')
+    expected_code = os.environ.get('VERSION_CODE')
+    if expected_name and version_name != expected_name:
+        problems.append(f'APK versionName={version_name}，CI VERSION_NAME={expected_name}')
+    if expected_code and str(version_code) != expected_code:
+        problems.append(f'APK versionCode={version_code}，CI VERSION_CODE={expected_code}')
+
+    return f'版本 versionName={version_name} versionCode={version_code}'
+
+
 def main() -> int:
     apks = sys.argv[1:] or sorted(glob.glob('app/build/outputs/apk/debug/Gself-*.apk'))
     if len(apks) != 1:
@@ -81,6 +205,7 @@ def main() -> int:
         abis = sorted({n.split('/')[1] for n in infos if n.startswith('lib/')})
         licensed = z.read('assets/LICENSE') == open('LICENSE', 'rb').read()
         icon = check_icon(z, problems)
+        version = check_version_metadata(z.read('AndroidManifest.xml'), problems)
         top = sorted(infos.values(), key=lambda i: i.compress_size, reverse=True)[:3]
 
     if ENTRY not in dex:
@@ -97,7 +222,7 @@ def main() -> int:
 
     print(f'{apk}: APK {size}/{BUDGET["apk"]} 字节；dex {len(dex)}/{BUDGET["dex"]}；'
           f'原生 {native}/{BUDGET["native"]}（STORED={stored}）；条目 {len(infos)} 个；'
-          f'许可随包 {licensed}；{icon}；前三大 '
+          f'许可随包 {licensed}；{icon}；{version}；前三大 '
           + '、'.join(f'{i.filename}={i.compress_size}' for i in top))
     for line in problems:
         print(f'::error::{line}')
