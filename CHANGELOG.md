@@ -1,3 +1,29 @@
+## 构建与产物收敛：R8、资源校验与版本单调性（2026-12-17）
+
+### 需求记录与四问
+- **触发证据**：Actions `49800226123` 的 DEX 为 262,320 B，超过 250,000 B；后续构建日志明确显示 debuggable 会关闭 R8 优化。关闭 debuggable 后 DEX 降至 84,008 B。R8 对编译资源文件名做了重命名，旧 APK 检查器按源路径匹配图标，误把仍在 APK 内的两份自适应图标判为缺失。版本脚本的说明要求 versionCode 使用 run_number，但两个写入调用实际传入 total。
+- **顶尖实践还会补什么**：分别验证代码优化与资源收缩的实际产物；对编译后资源按二进制 XML 内容验收，而非依赖 R8 可重写的文件名；对版本号的所有控制流做一致的单调性验证。
+- **原始材料**：现行规范 `Sumicya/selfs@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`（GLOBAL.md 18,603 B）；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`；Actions 构建与 APK 检查日志；`app/build.gradle.kts`、`tools/apkcheck.py`、`tools/version.py`。
+- **方法与工具**：发行 APK 设为非 debuggable，保留 R8 代码优化和资源收缩；图标检查器扫描 APK 中编译 XML 的 adaptive-icon/background/foreground 字符串、资源表及 manifest 属性；version.py 两个分支统一把 GitHub run_number 写入 VERSION_CODE。
+- **外部判据**：JUnit 46 项通过；死码与规范扫描通过；320,000 次热路径调用总分配不超过 8,192 B；DEX ≤250,000 B、APK ≤700,000 B、原生库 ≤400,000 B 且 ZIP_STORED；两份自适应图标两层齐全、无 monochrome 残留；上传和清理任务成功。
+
+### 修正
+- `app/build.gradle.kts`：`isDebuggable=false`，保留 `isMinifyEnabled=true` 与 `isShrinkResources=true`。LSPosed 模块不需要 Android 调试标志；保留资源收缩以减少无用资源。
+- `tools/apkcheck.py`：不再要求 APK 内文件名必须含 `mipmap-anydpi-v26`；直接核验编译 XML 内容、manifest 的 icon/roundIcon 属性和资源表，适配 R8 资源文件名重写。
+- `tools/version.py`：无论复用内容号还是新内容号，`VERSION_CODE` 均使用 `run_number`，不再误用产物总序号。
+- 规范扫描和死码扫描继续在 CI 构建前执行；未放宽 DEX 预算，也未减少测试。
+
+### 实测
+- Actions run `49973571430`，提交 `4cd1e147e961febab16985ea940c6b781baccacc`：构建与测试成功，APK 检查成功，产物上传成功，清理成功。
+- 版本：`26.12.17.1.1`；`versionCode=179`。
+- APK：501,365 / 700,000 B；DEX：84,008 / 250,000 B；原生库：381,024 / 400,000 B（STORED=True）；15 个 ZIP 条目；GPL 许可全文一致；自适应图标 2 份、两层齐全、资源名齐、monochrome 残留 0。
+- HotPathTest：四组各 80,000 次，总分配 64 B；阳性对照 2,264,568 B。Kotlin 总行数 1,244 → 1,427（+183）；JUnit 测试 29 → 46（+17）。
+- Artifact `Gself-26.12.17.1.1`，ID `17080245584`，ZIP 252,121 B，保留至 2026-12-22。
+
+### 附录 A 上游读证
+- DietrichGebert/ponytail：`c01848810e995f356b91dfcf5d1d24fa8c5dda67`（Ponytail Ultra）。
+- elder-plinius/CL4R1T4S：`93a5847654`；nagi-studio/skills：`80c8cae1ff`；morluto/rea：`5a98cfbe75`；storytold/craft-anything：`a348fd398b`；Balanov/uncut：`e9864e42ee`；Dodaios/ste80-humanizer：`0d6f7994a5`；openai/codex-security：`e038ad4fc4`；agentes-chat/agentes-chat：`c790d27bf2`；EL4CTEO/shrink-anything：`49383f36ca`。
+
 ## 性能复核：将可空 UID 判据改为原始 Int（2026-12-16）
 
 ### 需求记录与四问

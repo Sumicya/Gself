@@ -319,11 +319,18 @@ def self_check() -> None:
 
 
 def version_contract() -> None:
-    """构建前树指纹只是代理；最终内容判据必须是产物 SHA-256。"""
+    """构建前树指纹只是代理；产物哈希与安装版本号必须各自保持正确。"""
     source = (ROOT / 'tools/version.py').read_text(encoding='utf-8')
     for required in ('产物 SHA-256', '代理'):
         if required not in source:
             fail('§6', f'tools/version.py 丢了「{required}」，内容判据退回纯树指纹')
+    for required in (
+        'VERSION_CODE={run_number}',
+        'write_env(kept, run_number)',
+        'write_env(version, run_number)',
+    ):
+        if required not in source:
+            fail('§6', f'tools/version.py 版本单调性契约缺失：{required}')
 
 
 def main() -> int:
