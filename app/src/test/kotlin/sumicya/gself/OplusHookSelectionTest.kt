@@ -23,7 +23,6 @@ class OplusHookSelectionTest {
     private class GoogleRestrictionTargets {
         fun isGoogleRestricInfoOn(uid: Int): Boolean = uid > 0
         fun isGoogleRestricInfoOn(uid: Long): Boolean = uid > 0
-        fun unrelated(uid: Int): Boolean = uid > 0
         fun isGoogleRestricInfoOn(uid: Int, userId: Int): Boolean = uid > userId
     }
 
