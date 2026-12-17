@@ -127,7 +127,8 @@ internal fun installOplusHooks(runtime: HookRuntime) {
     runtime.install("OplusProxyWakeLock 解冻") { installOplusWakeLock() }
     runtime.install("Oplus 自启动 FCM 闸门") { installOplusStartupGate() }
     runtime.install("Oplus 广播代理") { installOplusProxyBroadcast() }
-    runtime.install("Hans GMS 限制") { installHansGmsRestrictions() }
+    runtime.install("Hans GMS 观察器限制") { installHansGmsRestrictions() }
+    installHansGmsStrategyOverride(runtime)
     runtime.install("Oplus Google 防火墙") { installGoogleFirewall() }
 }
 
@@ -201,24 +202,37 @@ private fun HookRuntime.installOplusProxyBroadcast() {
 
 private fun HookRuntime.installHansGmsRestrictions() {
     val owner = type(HANS)
-    val methodsByName = listOf("registerGmsRestrictObserver", "updateGmsRestrict").map { name ->
+    val targets = listOf("registerGmsRestrictObserver", "updateGmsRestrict").flatMap { name ->
         methods(owner, name) { it.returnType == Void.TYPE }.also {
             check(it.isNotEmpty()) { "$HANS#$name 不存在" }
         }
-    }.flatten()
-
-    val strategy = type(STARTUP_STRATEGY)
-    val checks = methods(strategy, "isGoogleRestricInfoOn") {
-        it.returnType == Boolean::class.javaPrimitiveType &&
-            it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
     }
-    check(checks.isNotEmpty()) { "$STARTUP_STRATEGY#isGoogleRestricInfoOn 不存在" }
+    hookAll(targets) { _, _ -> null }
+}
 
-    val allTargets = methodsByName + checks
-    hookAll(allTargets) { target, chain ->
-        if (target.name == "isGoogleRestricInfoOn") false else null
+private fun installHansGmsStrategyOverride(runtime: HookRuntime) {
+    val strategy = try {
+        runtime.type(STARTUP_STRATEGY)
+    } catch (_: ClassNotFoundException) {
+        bootLog(runtime.api, "Hans GMS 策略查询：当前 ROM 未提供策略类，跳过可选分支")
+        return
+    }
+    val checks = selectGoogleRestrictionChecks(strategy.declaredMethods)
+    if (checks.isEmpty()) {
+        bootLog(runtime.api, "Hans GMS 策略查询：当前 ROM 未提供 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
+        return
+    }
+    runtime.install("Hans GMS 策略查询") {
+        hookAll(checks) { _, _ -> false }
     }
 }
+
+internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> =
+    methods.filter {
+        it.name == "isGoogleRestricInfoOn" &&
+            it.returnType == Boolean::class.javaPrimitiveType &&
+            it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
+    }
 
 private fun HookRuntime.installGoogleFirewall() {
     val owner = type(NETWORK_SERVICE)
