@@ -347,6 +347,25 @@ def version_contract() -> None:
     for forbidden in ('base + 1', '总序号取最新产物名'):
         if forbidden in source:
             fail('§6', f'tools/version.py 仍使用旧总序号算法：{forbidden}')
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('gself_version_contract', ROOT / 'tools/version.py')
+    if spec is None or spec.loader is None:
+        fail('§6', '无法加载 tools/version.py 执行版本组合反例')
+        return
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        actual = module.compose_version('26.12.17.4', 186)
+        if actual != '26.12.17.4.186':
+            fail('§6', f'版本组合反例错误：期望 26.12.17.4.186，实际 {actual}')
+        try:
+            module.compose_version('26.12.17.4', 0)
+        except ValueError:
+            pass
+        else:
+            fail('§6', 'run_number=0 未被拒绝')
+    except (ValueError, TypeError) as exc:
+        fail('§6', f'版本组合反例执行失败：{exc}')
 
 
 def main() -> int:

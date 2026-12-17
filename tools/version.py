@@ -37,6 +37,16 @@ def fetch(endpoint: str, key: str) -> list:
     return json.loads(p.stdout)[key]
 
 
+def compose_version(prefix: str, run_number: int) -> str:
+    """将内容日期/当日号前缀与唯一 CI run_number 组合成五段版本名。"""
+    if run_number < 1:
+        raise ValueError(f'无效 GitHub Actions run_number：{run_number}')
+    version = f'{prefix}.{run_number}'
+    if not re.fullmatch(SHAPE, version):
+        raise ValueError(f'版本不合五段不补零口径：{version}')
+    return version
+
+
 def write_env(version: str, run_number: int) -> None:
     if not re.fullmatch(SHAPE, version):
         sys.exit(f'版本不合五段不补零口径：{version}')
@@ -121,7 +131,7 @@ def main() -> int:
         src_sha = src.get('head_sha')
         same = bool(src_sha) and re.fullmatch(SHAPE, tag) and fp_of(src_sha) == mine
         if same:
-            kept = tag.rsplit('.', 1)[0] + f'.{run_number}'
+            kept = compose_version(tag.rsplit('.', 1)[0], run_number)
             print(f'取号：内容同最新产物 {tag}，沿用其日期和当日号；第五段绑定 run_number={run_number} → {kept}')
             write_env(kept, run_number)
             return 0
@@ -141,7 +151,7 @@ def main() -> int:
     if daily is None:
         daily = len(seen) + 1 if arts else 1
 
-    version = f'{today}.{daily}.{run_number}'
+    version = compose_version(f'{today}.{daily}', run_number)
     print(f'取号（§6）：SHA={head} run_id={run_id} run_number={run_number} 产物数={len(arts)} '
           f'最新产物={arts[0]["name"] if arts else "无"} 内容指纹={mine[:12]} '
           f'当日号={daily} 总序号={run_number} 版本={version}')
