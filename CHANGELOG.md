@@ -1,3 +1,12 @@
+## 最终产物复核：下载字节与 SHA-256（2026-12-17）
+
+- **触发**：最终 CI run `49974046135` 已成功；按 §6 直接下载 Actions artifact，不能只依赖 API 元数据摘要。
+- **原始材料**：`Sumicya/selfs/GLOBAL.md@2386e8e82c24a3e39f2c4225a5f950a2413c24d2`（18,603 B）；Ponytail Ultra `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`；Artifact ID `17078579220` 的 ZIP 原始字节与其中 APK。
+- **方法与工具**：`download_workflow_artifact` 下载 ZIP；`unzip -l` 确认只含目标 APK；对 ZIP 与 APK 分别执行 `sha256sum`，并用 `stat` 复核文件大小。
+- **外部判据**：ZIP 的本地 SHA-256 与 GitHub artifact digest 一致；APK 文件大小与 CI `apkcheck.py` 读数一致；构建、APK 检查、上传和清理均成功。
+- **结果**：`Gself-26.12.17.1.2.zip` 为 252,125 B，SHA-256 `46fba02efa334a74fba2a458236509e98dfae41f8e45433dc4e5bf1dce82173e`；内部 `Gself-26.12.17.1.2.apk` 为 501,365 B，SHA-256 `ad63d0ecda627774445063361d8ad7fe1be691c6665e508daf762db1f9cb9035`。版本号 `26.12.17.1.2`，versionCode `180`。
+- **上游读证**：DietrichGebert/ponytail `c01848810e995f356b91dfcf5d1d24fa8c5dda67`；elder-plinius/CL4R1T4S `93a5847654`；nagi-studio/skills `80c8cae1ff`；morluto/rea `5a98cfbe75`；storytold/craft-anything `a348fd398b`；Balanov/uncut `e9864e42ee`；Dodaios/ste80-humanizer `0d6f7994a5`；openai/codex-security `e038ad4fc4`；agentes-chat/agentes-chat `c790d27bf2`；EL4CTEO/shrink-anything `49383f36ca`。
+
 ## 构建与产物收敛：R8、资源校验与版本单调性（2026-12-17）
 
 ### 需求记录与四问
