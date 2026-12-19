@@ -4,7 +4,7 @@
 - **顶尖实践还会补什么**：轻量 SQL 词法扫描至少要排除字符串/标识符引号、行注释、块注释，并在标识符边界识别关键字段；注释里的占位符不能改变绑定参数索引。
 - **原始材料**：`app/src/main/kotlin/sumicya/gself/Gboard.kt`、`app/src/test/kotlin/sumicya/gself/GboardTest.kt`。
 - **方法与工具**：时间谓词扫描和问号计数都加入 `--` 行注释与 `/* ... */` 块注释状态；谓词匹配要求前一字符不是字母、数字、下划线或 `$`。不引入 SQL 解析依赖。
-- **测试回归**：新增行/块注释伪谓词、注释占位符计数、注释后真实谓词参数重写、标识符后缀不匹配四类回归；保留原始参数数组不可变断言。对应 CI 尚在运行，未将测试结果提前记为通过。
+- **测试回归**：新增行/块注释伪谓词、注释占位符计数、注释后真实谓词参数重写、标识符后缀不匹配四类回归；保留原始参数数组不可变断言。CI Run 203（`50520137699`，head `0e1cb81d276ce750dd27af80ac79d7181fe250e0`）构建、单元测试、APK 检查、产物上传与清理均成功；相对基线 `b41b895dc8df598a27ff3157438a63eb0cd7d897`，Kotlin 总行数 `1685→1653`（`-32`），JUnit `57→57`（`0`）。
 - **外部判据**：`./gradlew :app:testDebugUnitTest` 中注释伪匹配不得改变任何参数；真实谓词必须只改写对应参数；标识符后缀不得触发改写。
 - **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 
@@ -14,7 +14,7 @@
 - **顶尖实践还会补什么**：ROM 私有 API 的可选能力必须有独立故障边界；可选分支失败只影响自身，不应阻断同一模块内其他必需 Hook。异常隔离不能吞掉虚拟机级错误或线程终止信号。
 - **原始材料**：`app/src/main/kotlin/sumicya/gself/Oplus.kt`、`app/src/main/kotlin/sumicya/gself/Hook.kt`、`app/src/main/kotlin/sumicya/gself/XposedMain.kt`。
 - **方法与工具**：把 Hans 策略类加载、签名选择和 Hook 安装整体放入 `runtime.install("Hans GMS 策略查询")`；移除 helper 内部重复的安装包装。Oplus unfreeze 反射调用仍记录普通失败，但显式向上传播 `VirtualMachineError` 与 `ThreadDeath`。
-- **测试回归**：已有 `OplusHookSelectionTest` 覆盖精确签名、缺失签名与 3/4 参数回退；CI 需重新运行完整单元测试、规范扫描、APK 检查。当前改动尚待对应 CI 结果。
+- **测试回归**：已有 `OplusHookSelectionTest` 覆盖精确签名、缺失签名与 3/4 参数回退；CI Run 203（`50520137699`）对包含本修复的 main 头提交完成单元测试、规范扫描、APK 检查、产物上传与清理，全部成功。
 - **外部判据**：在目标 ROM 缺少策略类、缺少精确方法或反射失败时，应只出现 Hans 策略 Hook 组失败/跳过记录，后续 `Oplus Google 防火墙` 仍应尝试安装；虚拟机级错误不被当作普通 ROM 兼容失败吞掉。
 - **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 - **上游读证**：本仓库 HookRuntime 的独立安装边界与 `XposedMain.onSystemServerStarting` 的逐组安装结构；以本次 CI 与真机日志验证实际行为。
