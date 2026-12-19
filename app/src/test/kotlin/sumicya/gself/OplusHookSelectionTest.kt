@@ -2,6 +2,7 @@ package sumicya.gself
 
 import android.os.WorkSource
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -56,4 +57,36 @@ class OplusHookSelectionTest {
         val method = FourArgumentTarget::class.java.declaredMethods.single()
         assertNull(selectUnfreezeMethod(arrayOf(method, method), WorkSource::class.java))
     }
+    @Test
+    fun cachesMissingPackageUidUntilInvalidated() {
+        val cache = ConcurrentHashMap<String, Int>()
+        var lookups = 0
+        val lookup = {
+            lookups++
+            -1
+        }
+
+        assertNull(cachedPackageUid(cache, "missing.package", lookup))
+        assertNull(cachedPackageUid(cache, "missing.package", lookup))
+        assertEquals(1, lookups)
+
+        cache.remove("missing.package")
+        assertNull(cachedPackageUid(cache, "missing.package", lookup))
+        assertEquals(2, lookups)
+    }
+
+    @Test
+    fun doesNotCacheTransientPackageUidLookupFailure() {
+        val cache = ConcurrentHashMap<String, Int>()
+        var lookups = 0
+        val lookup = {
+            lookups++
+            if (lookups == 1) null else 12_345
+        }
+
+        assertNull(cachedPackageUid(cache, "late.package", lookup))
+        assertEquals(12_345, cachedPackageUid(cache, "late.package", lookup))
+        assertEquals(2, lookups)
+    }
+
 }
