@@ -1,3 +1,13 @@
+## Gboard SQL 扫描跳过注释并识别标识符边界（2026-12-20）
+
+- **触发问题**：引号感知扫描仍会把 SQL 行注释或块注释中的 `timestamp >= ?` 当作真实谓词；占位符计数也会把注释中的 `?` 算入参数索引。另一个边界是 `last_timestamp >= ?` 中的后缀文本不应被当成独立的 `timestamp` 列。
+- **顶尖实践还会补什么**：轻量 SQL 词法扫描至少要排除字符串/标识符引号、行注释、块注释，并在标识符边界识别关键字段；注释里的占位符不能改变绑定参数索引。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/Gboard.kt`、`app/src/test/kotlin/sumicya/gself/GboardTest.kt`。
+- **方法与工具**：时间谓词扫描和问号计数都加入 `--` 行注释与 `/* ... */` 块注释状态；谓词匹配要求前一字符不是字母、数字、下划线或 `$`。不引入 SQL 解析依赖。
+- **测试回归**：新增行/块注释伪谓词、注释占位符计数、注释后真实谓词参数重写、标识符后缀不匹配四类回归；保留原始参数数组不可变断言。对应 CI 尚在运行，未将测试结果提前记为通过。
+- **外部判据**：`./gradlew :app:testDebugUnitTest` 中注释伪匹配不得改变任何参数；真实谓词必须只改写对应参数；标识符后缀不得触发改写。
+- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
+
 ## Hans 可选策略查询隔离到独立 Hook 组（2026-12-20）
 
 - **触发问题**：`installHansGmsStrategyOverride` 在 `installOplusHooks` 中直接执行，类查找与反射方法枚举位于 `HookRuntime.install` 保护之外。ROM 私有策略类存在链接、验证或访问异常时，可能向上传播并中断后续 Oplus Hook 安装。
