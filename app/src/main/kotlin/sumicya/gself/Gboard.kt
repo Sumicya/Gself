@@ -58,7 +58,7 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
 
     val selection = args[2] as? String ?: ""
     val selectionArgs = args[3] as? Array<String>
-    val marker = selection.indexOf("timestamp >= ?")
+    val marker = sqlTokenIndexOutsideQuotes(selection, "timestamp >= ?")
     if (marker >= 0 && selectionArgs != null) {
         val placeholderIndex = sqlPlaceholderCount(selection, marker)
         if (placeholderIndex in selectionArgs.indices) {
@@ -76,6 +76,27 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     return if (changed) forwarded else null
 }
 
+internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
+    if (token.isEmpty()) return -1
+    var quote: Char? = null
+    var index = 0
+    while (index < sql.length) {
+        val char = sql[index]
+        if (quote != null) {
+            if (char == quote) {
+                if (index + 1 < sql.length && sql[index + 1] == quote) index += 2
+                else { quote = null; index++ }
+            } else index++
+        } else if (char.code == 39 || char.code == 34 || char.code == 96) {
+            quote = char
+            index++
+        } else {
+            if (sql.regionMatches(index, token, 0, token.length)) return index
+            index++
+        }
+    }
+    return -1
+}
 internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
     var count = 0
     var quote: Char? = null
