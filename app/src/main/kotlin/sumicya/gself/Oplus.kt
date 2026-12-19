@@ -227,7 +227,7 @@ private fun installHansGmsStrategyOverride(runtime: HookRuntime) {
         bootLog(runtime.api, "Hans GMS 策略查询：当前 ROM 未提供 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
         return
     }
-    hookAll(checks) { _, _ -> false }
+    runtime.hookAll(checks) { _, _ -> false }
 }
 
 internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> =
