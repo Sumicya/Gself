@@ -159,7 +159,7 @@ internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolea
         if (arg.javaClass.name == "com.android.server.am.ProcessRecord") {
             uid = runCatching { runtime.field(arg.javaClass, "uid").getInt(arg) }.getOrNull()
         }
-        if (arg === broadcastRecord && broadcastRecord != null) {
+        if (arg === broadcastRecord) {
             val caller = runCatching {
                 runtime.field(broadcastRecord.javaClass, "callerApp").get(broadcastRecord)
             }.getOrNull()
