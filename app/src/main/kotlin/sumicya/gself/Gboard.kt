@@ -106,7 +106,49 @@ internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
             quote = char
             index++
         } else {
-            if (sql.regionMatches(index, token, 0, token.length)) return index
+            val previous = sql.getOrNull(index - 1)
+            val startsInsideIdentifier = previous?.let { it.isLetterOrDigit() || it == '_' || it == '
+            index++
+        }
+    }
+    return -1
+}
+
+internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
+    var count = 0
+    var quote: Char? = null
+    var lineComment = false
+    var blockComment = false
+    var i = 0
+    while (i < endExclusive && i < sql.length) {
+        val char = sql[i]
+        val next = sql.getOrNull(i + 1)
+        if (lineComment) {
+            if (char == '\n') lineComment = false
+        } else if (blockComment) {
+            if (char == '*' && next == '/') { blockComment = false; i++ }
+        } else if (quote != null) {
+            if (char == quote) {
+                if (next == quote && i + 1 < endExclusive) i++ else quote = null
+            }
+        } else if (char == '-' && next == '-') {
+            lineComment = true
+            i++
+        } else if (char == '/' && next == '*') {
+            blockComment = true
+            i++
+        } else {
+            when (char) {
+                '\'', '"', '`' -> quote = char
+                '?' -> count++
+            }
+        }
+        i++
+    }
+    return count
+}
+ } == true
+            if (!startsInsideIdentifier && sql.regionMatches(index, token, 0, token.length)) return index
             index++
         }
     }
