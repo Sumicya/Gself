@@ -56,6 +56,15 @@ class GboardTest {
     }
 
     @Test
+    fun rewritesOnlyTheRealTimestampPlaceholderAfterQuotedText() {
+        val sql = "title = 'timestamp >= ?' AND kind = ? AND timestamp >= ?"
+        val originalArgs = arrayOf("kind", "123")
+        val original = listOf<Any?>(null, null, sql, originalArgs, "timestamp DESC limit 5")
+        val rewritten = rewriteClipboardQueryArgs(original)!!
+        assertArrayEquals(arrayOf("kind", Long.MIN_VALUE.toString()), rewritten[3] as Array<String>)
+        assertArrayEquals(arrayOf("kind", "123"), originalArgs)
+    }
+    @Test
     fun handlesEscapedSqlQuotesWhenCountingPlaceholders() {
         val sql = "title = 'it''s ?' AND kind = ? AND timestamp >= ?"
         assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
