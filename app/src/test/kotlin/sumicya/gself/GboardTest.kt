@@ -15,7 +15,7 @@ class GboardTest {
             "timestamp DESC limit 5",
         )
         val forwarded = rewriteClipboardQueryArgs(original)!!
-        assertEquals("timestamp DESC limit 5", forwarded[4])
+        assertEquals("timestamp DESC", forwarded[4])
         assertNotSame(original, forwarded)
         assertNotSame(originalSelectionArgs, forwarded[3])
         assertArrayEquals(arrayOf("query", Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
@@ -30,16 +30,20 @@ class GboardTest {
     }
 
     @Test
-    fun leavesClipboardLimitUnchangedWhenTimestampArgumentIsMissing() {
+    fun removesClipboardLimitWhenTimestampArgumentIsMissing() {
         val original = listOf<Any?>(null, null, "timestamp >= ?", emptyArray<String>(), "timestamp DESC limit 5")
-        assertNull(rewriteClipboardQueryArgs(original))
+        val forwarded = rewriteClipboardQueryArgs(original)!!
+        assertEquals("timestamp DESC", forwarded[4])
         assertEquals("timestamp DESC limit 5", original[4])
+        assertArrayEquals(emptyArray<String>(), forwarded[3] as Array<String>)
     }
 
     @Test
-    fun doesNotRewriteClipboardLimitByItself() {
+    fun removesClipboardLimitWithoutChangingOtherQueryArguments() {
         val original = listOf<Any?>(null, null, "title = ?", arrayOf("query"), "timestamp DESC limit 5")
-        assertNull(rewriteClipboardQueryArgs(original))
+        val forwarded = rewriteClipboardQueryArgs(original)!!
+        assertEquals("timestamp DESC", forwarded[4])
+        assertArrayEquals(arrayOf("query"), forwarded[3] as Array<String>)
     }
 
     @Test
