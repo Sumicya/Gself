@@ -100,6 +100,7 @@ internal object OplusRuntime {
                 eventLog("Oplus unfreeze 调用成功：$packageName")
             }
         } catch (error: Throwable) {
+            if (error is VirtualMachineError || error is ThreadDeath) throw error
             if (unfreezeFailed.compareAndSet(false, true)) {
                 eventLog("Oplus unfreeze 调用失败（仅记录一次）：${error.cause ?: error}")
             }
@@ -132,7 +133,7 @@ internal fun installOplusHooks(runtime: HookRuntime) {
     runtime.install("Oplus 自启动 FCM 闸门") { installOplusStartupGate() }
     runtime.install("Oplus 广播代理") { installOplusProxyBroadcast() }
     runtime.install("Hans GMS 观察器限制") { installHansGmsRestrictions() }
-    installHansGmsStrategyOverride(runtime)
+    runtime.install("Hans GMS 策略查询") { installHansGmsStrategyOverride(this) }
     runtime.install("Oplus Google 防火墙") { installGoogleFirewall() }
 }
 
@@ -226,9 +227,7 @@ private fun installHansGmsStrategyOverride(runtime: HookRuntime) {
         bootLog(runtime.api, "Hans GMS 策略查询：当前 ROM 未提供 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
         return
     }
-    runtime.install("Hans GMS 策略查询") {
-        hookAll(checks) { _, _ -> false }
-    }
+    hookAll(checks) { _, _ -> false }
 }
 
 internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> =
