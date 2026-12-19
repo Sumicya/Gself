@@ -5,7 +5,6 @@ import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 
-private const val CLIPBOARD_LIMIT = 10
 private const val CLIPBOARD_TIME_FLOOR = Long.MIN_VALUE
 private const val CLIPBOARD_PROVIDER =
     "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider"
@@ -69,10 +68,6 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
         }
     }
 
-    if (args[4] == "timestamp DESC limit 5") {
-        forwarded[4] = "timestamp DESC limit $CLIPBOARD_LIMIT"
-        changed = true
-    }
     return if (changed) forwarded else null
 }
 
