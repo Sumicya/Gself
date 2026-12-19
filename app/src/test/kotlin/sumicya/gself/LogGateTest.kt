@@ -74,9 +74,13 @@ class LogGateTest {
         assertTrue(firewallRejectLogAllowed(gate))
         assertTrue(firewallRejectLogAllowed(gate))
         assertFalse(firewallRejectLogAllowed(gate))
-        now = 5_999L
+        now = 4_999L
         assertFalse(firewallRejectLogAllowed(gate))
-        now = 6_000L
+        now = 5_000L
+        assertTrue(firewallRejectLogAllowed(gate))
+        now = 9_999L
+        assertFalse(firewallRejectLogAllowed(gate))
+        now = 10_000L
         assertTrue(firewallRejectLogAllowed(gate))
         assertFalse(firewallRejectLogAllowed(gate))
     }

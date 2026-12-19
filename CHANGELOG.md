@@ -1,3 +1,13 @@
+## 日志限流测试覆盖启动后首个时间窗（2026-12-20）
+
+- **触发问题**：首次 CI 运行显示测试把 `LogGate.lastAt` 初始值为 0 的语义误判为已记录过日志；当 elapsedRealtime 首次达到间隔时，gate 应允许一次记录并更新时间戳。
+- **顶尖实践还会补什么**：时间窗测试必须覆盖未初始化状态、首次限流记录、记录后的间隔边界，不能只覆盖已有时间戳。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/LogGate.kt`、`app/src/test/kotlin/sumicya/gself/LogGateTest.kt`。
+- **方法与工具**：把测试时钟序列调整为 1,000、4,999、5,000、9,999、10,000 毫秒，明确验证初始零时间戳与首次记录后的 5,000 毫秒间隔。
+- **回归测试**：`firewallRejectLogsAreRateLimited` 继续验证前两次记录、窗口内抑制、首次间隔到达时记录，以及后续间隔边界。
+- **外部判据**：`./gradlew :app:testDebugUnitTest` 通过；测试不修改 `LogGate` 生产逻辑。
+- **范围**：仅修正测试时序，不改变限流参数或 Hook 行为。
+- **上游读证**：DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
 ## 广播去重表移除重复监视器包装（2026-12-20）
 
 - **触发问题**：广播热路径在 `synchronized(activeIntents)` 内调用 `Collections.synchronizedMap` 的 `containsKey`、`put` 和 `remove`；包装方法会对同一监视器再次进入，复合操作已经由外层同步保护，内层重入没有提供额外线程安全。
