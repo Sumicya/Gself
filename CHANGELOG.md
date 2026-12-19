@@ -4,7 +4,7 @@
 - **顶尖实践还会补什么**：SQL 条件定位必须区分语法文本与单引号、双引号、反引号包裹的字面量/标识符；测试应覆盖假匹配在真实谓词之前、只有假匹配、以及原始参数数组不可变。
 - **原始材料**：`app/src/main/kotlin/sumicya/gself/Gboard.kt`、`app/src/test/kotlin/sumicya/gself/GboardTest.kt`；SQLite SQL 引号与参数占位符语义。
 - **方法与工具**：增加轻量扫描器，逐字符跟踪引号状态并跳过成对转义引号，只在引号外匹配时间谓词；原有占位符计数继续只统计真实谓词之前的问号。无 SQL 解析依赖，不改变 Gboard Hook 入口和参数复制策略。
-- **测试回归**：增加纯字面量假匹配、假匹配后跟真实谓词、以及完整参数重写反例；完整反例要求首个查询参数保持不变、真实时间参数变为 `Long.MIN_VALUE`，原始数组保持不变。**CI 尚未取得本次运行结果，测试未验证。**
+- **测试回归**：增加纯字面量假匹配、假匹配后跟真实谓词、以及完整参数重写反例；完整反例要求首个查询参数保持不变、真实时间参数变为 `Long.MIN_VALUE`，原始数组保持不变。CI Run 195（`50457212338`）于 2026-12-19 完成，单元测试、构建、APK 检查与产物上传均成功。
 - **外部判据**：`./gradlew :app:testDebugUnitTest` 中新增用例通过；把唯一的 `timestamp >= ?` 放入 SQL 字面量时不得改写任何选择参数，真实谓词必须只改写其对应参数。
 - **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 
