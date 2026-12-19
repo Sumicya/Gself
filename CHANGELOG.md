@@ -1,3 +1,10 @@
+## PackageManager 缺失 UID 查询负缓存（2026-12-20）
+
+- **触发问题**：`getPackageUid` 对不存在或尚未安装的目标包会持续抛出 `NameNotFoundException`；广播热路径可能重复触发相同的 PackageManager 查询。
+- **方法**：仅对明确的 `NameNotFoundException` 缓存负结果；系统 Context 暂不可用或其他运行时异常不缓存，避免把启动期瞬态故障固化。现有包变更通知仍通过 `invalidatePackageUid` 清除对应缓存。
+- **回归测试**：验证缺失包只查询一次、失效后重新查询，以及瞬态失败不会被缓存。
+- **范围**：只减少重复的 PackageManager 查询，不改变 UID 信任判定、广播放行条件或 Hook 行为。
+
 ## Gboard SQL 扫描跳过注释并识别标识符边界（2026-12-20）
 
 - **触发问题**：引号感知扫描仍会把 SQL 行注释或块注释中的 `timestamp >= ?` 当作真实谓词；占位符计数也会把注释中的 `?` 算入参数索引。另一个边界是 `last_timestamp >= ?` 中的后缀文本不应被当成独立的 `timestamp` 列。
