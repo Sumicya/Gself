@@ -121,13 +121,26 @@ internal object OplusRuntime {
     fun batterySwitchesUnavailable(): Boolean {
         batterySwitchCache.get()?.let { return it }
         val context = systemContext() ?: return false
-        val info = runCatching {
-            context.packageManager.getApplicationInfo(BATTERY_PACKAGE, PackageManager.GET_META_DATA)
-        }.getOrNull() ?: return false
-        val value = info.metaData?.get(IGNORE_GMS_USER_SET)?.toString() == "true"
-        batterySwitchCache.compareAndSet(null, value)
-        return batterySwitchCache.get() ?: value
+        val value = try {
+            val info = context.packageManager.getApplicationInfo(BATTERY_PACKAGE, PackageManager.GET_META_DATA)
+            info.metaData?.get(IGNORE_GMS_USER_SET)?.toString() == "true"
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (_: RuntimeException) {
+            return false
+        }
+        return cachedBatterySwitchUnavailable(batterySwitchCache) { value } ?: false
     }
+}
+
+internal fun cachedBatterySwitchUnavailable(
+    cache: AtomicReference<Boolean?>,
+    lookup: () -> Boolean?,
+): Boolean? {
+    cache.get()?.let { return it }
+    val resolved = lookup() ?: return null
+    cache.compareAndSet(null, resolved)
+    return cache.get() ?: resolved
 }
 
 internal fun cachedPackageUid(

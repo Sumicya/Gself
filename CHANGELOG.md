@@ -1,3 +1,12 @@
+## ColorOS 电池开关缺失查询负缓存（2026-12-20）
+
+- **触发问题**：Google 防火墙 Hook 的高频规则入口会调用 `batterySwitchesUnavailable()`；当 `com.oplus.battery` 不存在时，原实现每次都重新调用 `PackageManager.getApplicationInfo()`，重复支付系统服务查询成本。
+- **顶尖实践还会补什么**：负缓存必须区分确定不存在与瞬态故障；确定缺失可缓存，系统 Context 不可用或运行时异常不得固化；包安装/卸载事件必须使结果失效。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/Oplus.kt`、`app/src/test/kotlin/sumicya/gself/OplusHookSelectionTest.kt`；Android `PackageManager.NameNotFoundException` 契约。
+- **方法与工具**：对 `NameNotFoundException` 缓存 `false`，其他 `RuntimeException` 和 Context 未就绪仍返回未缓存结果；复用现有 `batterySwitchCache` 与 `invalidatePackageUid()` 的电池包失效路径，不增加新状态或锁。
+- **回归测试**：新增缺失结果只查询一次、缓存清除后重新查询，以及瞬态失败后可成功重试的反例测试。
+- **外部判据**：`./gradlew :app:testDebugUnitTest` 必须通过；测试查询计数从未缓存路径的每次调用降为缓存后一次。CI 只证明逻辑与构建，不把代码层计数等同于设备续航数据。
+- **范围**：只减少缺失电池包时的重复 PackageManager 查询，不改变防火墙判定、UID 范围、规则拦截结果或其他 Hook 行为。
 ## PackageManager 缺失 UID 查询负缓存（2026-12-20）
 
 - **触发问题**：`getPackageUid` 对不存在或尚未安装的目标包会持续抛出 `NameNotFoundException`；广播热路径可能重复触发相同的 PackageManager 查询。
