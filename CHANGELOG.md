@@ -1,3 +1,13 @@
+## 广播去重表移除重复监视器包装（2026-12-20）
+
+- **触发问题**：广播热路径在 `synchronized(activeIntents)` 内调用 `Collections.synchronizedMap` 的 `containsKey`、`put` 和 `remove`；包装方法会对同一监视器再次进入，复合操作已经由外层同步保护，内层重入没有提供额外线程安全。
+- **顶尖实践还会补什么**：复合读写应由一个明确的锁边界保护；不要同时叠加同步容器包装与外层同步。弱键仍用于避免 Intent 生命周期结束后长期保留条目。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/PushWake.kt`、`app/src/test/kotlin/sumicya/gself/PushWakeTest.kt`；Java `WeakHashMap` 与同步监视器语义。
+- **方法与工具**：改用普通 `WeakHashMap`，将 claim 与 release 操作封装为各自单次 `synchronized` 临界区；所有 map 访问仍由同一监视器保护，不更改去重键和值。
+- **回归测试**：新增同一对象重复 claim 被抑制、release 后可再次 claim 的测试。
+- **外部判据**：`./gradlew :app:testDebugUnitTest` 必须通过；源码确认每次 claim/release 仅保留一层显式监视器，不再经同步包装器重入。
+- **范围**：只减少广播去重簿记的重复锁进入，不改变 FCM/ColorOS 信任判定、Intent 修改、放行条件或 Hook 链调用。
+- **上游读证**：DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
 ## Google 防火墙拒绝日志限流（2026-12-20）
 
 - **触发问题**：防火墙拒绝规则命中时原实现每次都拼接 UID 日志并调用 `Log.d`；高频规则更新会把非必要日志 I/O 和字符串分配带入 system_server 热路径。

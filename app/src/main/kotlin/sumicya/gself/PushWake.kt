@@ -3,7 +3,6 @@ package sumicya.gself
 import android.content.Intent
 import android.os.Binder
 import java.lang.reflect.Method
-import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -15,7 +14,7 @@ private data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
 
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
-private val activeIntents = Collections.synchronizedMap(WeakHashMap<Intent, Boolean>())
+private val activeIntents = WeakHashMap<Intent, Boolean>()
 
 internal fun HookRuntime.installBroadcastHooks() {
     fun installTargets(targets: LinkedHashMap<Method, BroadcastTarget>) {
@@ -42,12 +41,7 @@ internal fun HookRuntime.installBroadcastHooks() {
                     callerUid ?: -1, OplusRuntime.batteryUid(), action,
                     intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
                 )
-                val first = (trustedFcm || trustedBattery) && synchronized(activeIntents) {
-                    if (activeIntents.containsKey(intent)) false else {
-                        activeIntents[intent] = true
-                        true
-                    }
-                }
+                val first = (trustedFcm || trustedBattery) && claimActiveIntent(activeIntents, intent)
                 try {
                     if (first) {
                         if (trustedFcm) {
@@ -67,7 +61,7 @@ internal fun HookRuntime.installBroadcastHooks() {
                     }
                     chain.proceed()
                 } finally {
-                    if (first) synchronized(activeIntents) { activeIntents.remove(intent) }
+                    if (first) releaseActiveIntent(activeIntents, intent)
                 }
             }
         }
@@ -127,6 +121,18 @@ private fun findBroadcastTargets(
         result[target] = BroadcastTarget(intentIndex, processIndex)
     }
     return result
+}
+
+internal fun <T : Any> claimActiveIntent(active: MutableMap<T, Boolean>, intent: T): Boolean =
+    synchronized(active) {
+        if (active.containsKey(intent)) false else {
+            active[intent] = true
+            true
+        }
+    }
+
+internal fun <T : Any> releaseActiveIntent(active: MutableMap<T, Boolean>, intent: T) {
+    synchronized(active) { active.remove(intent) }
 }
 
 internal fun requireBroadcastHookCount(count: Int): Int {
