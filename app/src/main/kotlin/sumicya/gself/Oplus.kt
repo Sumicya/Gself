@@ -66,13 +66,15 @@ internal object OplusRuntime {
         return resolved
     }
 
-    private fun packageUid(packageName: String): Int? {
-        uidCache[packageName]?.let { return it }
-        val resolved = runCatching {
-            systemContext()?.packageManager?.getPackageUid(packageName, 0)
-        }.getOrNull()?.takeIf { it >= 0 } ?: return null
-        if (uidCache.size < UID_CACHE_LIMIT) return uidCache.putIfAbsent(packageName, resolved) ?: resolved
-        return resolved
+    private fun packageUid(packageName: String): Int? = cachedPackageUid(uidCache, packageName) {
+        val context = systemContext() ?: return@cachedPackageUid null
+        try {
+            context.packageManager.getPackageUid(packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            -1
+        } catch (_: RuntimeException) {
+            null
+        }
     }
 
     fun invalidatePackageUid(packageName: String?) {
@@ -126,6 +128,19 @@ internal object OplusRuntime {
         batterySwitchCache.compareAndSet(null, value)
         return batterySwitchCache.get() ?: value
     }
+}
+
+internal fun cachedPackageUid(
+    cache: ConcurrentHashMap<String, Int>,
+    packageName: String,
+    lookup: () -> Int?,
+): Int? {
+    cache[packageName]?.let { return it.takeIf { uid -> uid >= 0 } }
+    val resolved = lookup() ?: return null
+    if (cache.size >= UID_CACHE_LIMIT) return resolved.takeIf { it >= 0 }
+    val stored = if (resolved >= 0) resolved else -1
+    val previous = cache.putIfAbsent(packageName, stored)
+    return (previous ?: stored).takeIf { it >= 0 }
 }
 
 internal fun installOplusHooks(runtime: HookRuntime) {
