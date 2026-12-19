@@ -1,3 +1,13 @@
+## Hans 可选策略查询隔离到独立 Hook 组（2026-12-20）
+
+- **触发问题**：`installHansGmsStrategyOverride` 在 `installOplusHooks` 中直接执行，类查找与反射方法枚举位于 `HookRuntime.install` 保护之外。ROM 私有策略类存在链接、验证或访问异常时，可能向上传播并中断后续 Oplus Hook 安装。
+- **顶尖实践还会补什么**：ROM 私有 API 的可选能力必须有独立故障边界；可选分支失败只影响自身，不应阻断同一模块内其他必需 Hook。异常隔离不能吞掉虚拟机级错误或线程终止信号。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/Oplus.kt`、`app/src/main/kotlin/sumicya/gself/Hook.kt`、`app/src/main/kotlin/sumicya/gself/XposedMain.kt`。
+- **方法与工具**：把 Hans 策略类加载、签名选择和 Hook 安装整体放入 `runtime.install("Hans GMS 策略查询")`；移除 helper 内部重复的安装包装。Oplus unfreeze 反射调用仍记录普通失败，但显式向上传播 `VirtualMachineError` 与 `ThreadDeath`。
+- **测试回归**：已有 `OplusHookSelectionTest` 覆盖精确签名、缺失签名与 3/4 参数回退；CI 需重新运行完整单元测试、规范扫描、APK 检查。当前改动尚待对应 CI 结果。
+- **外部判据**：在目标 ROM 缺少策略类、缺少精确方法或反射失败时，应只出现 Hans 策略 Hook 组失败/跳过记录，后续 `Oplus Google 防火墙` 仍应尝试安装；虚拟机级错误不被当作普通 ROM 兼容失败吞掉。
+- **上游读证**：本仓库 HookRuntime 的独立安装边界与 `XposedMain.onSystemServerStarting` 的逐组安装结构；以本次 CI 与真机日志验证实际行为。
+
 ## Gboard 时间条件定位排除 SQL 字面量（2026-12-19）
 
 - **触发问题**：剪贴板查询重写用字符串的首次 `indexOf("timestamp >= ?")` 定位时间谓词；当用户内容或其他 SQL 字面量包含同样文本时，会把时间下限参数索引算到错误位置，可能覆盖别的查询条件参数。
