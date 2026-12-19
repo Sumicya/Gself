@@ -1,3 +1,13 @@
+## Google 防火墙拒绝日志限流（2026-12-20）
+
+- **触发问题**：防火墙拒绝规则命中时原实现每次都拼接 UID 日志并调用 `Log.d`；高频规则更新会把非必要日志 I/O 和字符串分配带入 system_server 热路径。
+- **顶尖实践还会补什么**：保留少量首发诊断信息，同时对持续重复事件做时间窗限流；日志策略独立于规则判定，不能改变拦截结果。
+- **原始材料**：`app/src/main/kotlin/sumicya/gself/Oplus.kt`、`app/src/main/kotlin/sumicya/gself/LogGate.kt`、`app/src/test/kotlin/sumicya/gself/LogGateTest.kt`。
+- **方法与工具**：复用现有 `LogGate`，前 5 次记录，之后每 5 分钟最多记录一次；只有 gate 命中时才构造日志字符串。未增加线程、队列或新锁。
+- **回归测试**：新增防火墙日志 gate 测试，验证前 2 次放行、窗口内抑制、到达间隔后恢复记录；既有 `LogGateTest` 同时覆盖计数和时间窗边界。
+- **外部判据**：`./gradlew :app:testDebugUnitTest` 必须通过；代码路径中防火墙规则的返回/`chain.proceed()` 分支保持不变，限流只包围日志调用。
+- **范围**：只限制重复日志频率，不改变 Google UID 集合、开关判定、拒绝规则拦截或其他 Hook 行为。
+- **上游读证**：DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
 ## ColorOS 电池开关缺失查询负缓存（2026-12-20）
 
 - **触发问题**：Google 防火墙 Hook 的高频规则入口会调用 `batterySwitchesUnavailable()`；当 `com.oplus.battery` 不存在时，原实现每次都重新调用 `PackageManager.getApplicationInfo()`，重复支付系统服务查询成本。

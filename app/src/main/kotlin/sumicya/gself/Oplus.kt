@@ -34,6 +34,7 @@ private val unfreezeSucceeded = AtomicBoolean()
 private val uidCache = ConcurrentHashMap<String, Int>()
 private val googleAppIdsCache = AtomicReference<Set<Int>?>()
 private val batterySwitchCache = AtomicReference<Boolean?>()
+private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
 internal object OplusRuntime {
     private val contextRef = AtomicReference<Context?>()
@@ -284,13 +285,17 @@ private fun HookRuntime.installGoogleFirewall() {
                 OplusRuntime.batterySwitchesUnavailable(),
             )
         ) {
-            eventLog("Oplus Google 防火墙拒绝规则已阻止：uid=$uid")
+            if (firewallRejectLogAllowed(firewallRejectLogGate)) {
+                eventLog("Oplus Google 防火墙拒绝规则已阻止：uid=$uid")
+            }
             null
         } else {
             chain.proceed()
         }
     }
 }
+
+internal fun firewallRejectLogAllowed(gate: LogGate): Boolean = gate.hit() > 0
 
 internal fun shouldDropGoogleFirewallReject(
     uid: Int,

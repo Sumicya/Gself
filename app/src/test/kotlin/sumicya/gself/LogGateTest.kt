@@ -67,6 +67,21 @@ class LogGateTest {
     }
 
     @Test
+    fun firewallRejectLogsAreRateLimited() {
+        var now = 1_000L
+        val gate = LogGate(limit = 2, intervalMs = 5_000L, clock = { now })
+
+        assertTrue(firewallRejectLogAllowed(gate))
+        assertTrue(firewallRejectLogAllowed(gate))
+        assertFalse(firewallRejectLogAllowed(gate))
+        now = 5_999L
+        assertFalse(firewallRejectLogAllowed(gate))
+        now = 6_000L
+        assertTrue(firewallRejectLogAllowed(gate))
+        assertFalse(firewallRejectLogAllowed(gate))
+    }
+
+    @Test
     fun statefulGateCountsAndThrottles() {
         var now = 1000L
         val gate = LogGate(limit = 2, intervalMs = 5000L, clock = { now })
