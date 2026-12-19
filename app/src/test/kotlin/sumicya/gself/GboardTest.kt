@@ -71,6 +71,11 @@ class GboardTest {
     }
 
     @Test
+    fun doesNotMatchTimestampPredicateInsideIdentifierSuffix() {
+        val sql = "last_timestamp >= ? AND title = ?"
+        assertEquals(-1, sqlTokenIndexOutsideQuotes(sql, "timestamp >= ?"))
+    }
+    @Test
     fun ignoresTimestampPredicateInsideSqlComments() {
         val blockComment = "title = ? /* timestamp >= ? */ AND kind = ?"
         val lineComment = "title = ? -- timestamp >= ?\nAND kind = ?"
