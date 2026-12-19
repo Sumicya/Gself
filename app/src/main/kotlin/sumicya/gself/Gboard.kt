@@ -80,14 +80,28 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
 internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
     if (token.isEmpty()) return -1
     var quote: Char? = null
+    var lineComment = false
+    var blockComment = false
     var index = 0
     while (index < sql.length) {
         val char = sql[index]
-        if (quote != null) {
+        val next = sql.getOrNull(index + 1)
+        if (lineComment) {
+            if (char == '\n') lineComment = false
+            index++
+        } else if (blockComment) {
+            if (char == '*' && next == '/') { blockComment = false; index += 2 } else index++
+        } else if (quote != null) {
             if (char == quote) {
-                if (index + 1 < sql.length && sql[index + 1] == quote) index += 2
+                if (next == quote) index += 2
                 else { quote = null; index++ }
             } else index++
+        } else if (char == '-' && next == '-') {
+            lineComment = true
+            index += 2
+        } else if (char == '/' && next == '*') {
+            blockComment = true
+            index += 2
         } else if (char.code == 39 || char.code == 34 || char.code == 96) {
             quote = char
             index++
@@ -102,13 +116,26 @@ internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
 internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
     var count = 0
     var quote: Char? = null
+    var lineComment = false
+    var blockComment = false
     var i = 0
     while (i < endExclusive && i < sql.length) {
         val char = sql[i]
-        if (quote != null) {
+        val next = sql.getOrNull(i + 1)
+        if (lineComment) {
+            if (char == '\n') lineComment = false
+        } else if (blockComment) {
+            if (char == '*' && next == '/') { blockComment = false; i++ }
+        } else if (quote != null) {
             if (char == quote) {
-                if (i + 1 < endExclusive && sql[i + 1] == quote) i++ else quote = null
+                if (next == quote && i + 1 < endExclusive) i++ else quote = null
             }
+        } else if (char == '-' && next == '-') {
+            lineComment = true
+            i++
+        } else if (char == '/' && next == '*') {
+            blockComment = true
+            i++
         } else {
             when (char) {
                 '\'', '"', '`' -> quote = char
