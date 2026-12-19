@@ -69,3 +69,10 @@
 - **外部判据**：本次 main 提交的 JUnit、死码扫描、规范扫描、DEX/APK 预算和 APK 结构检查全部通过后，才认定 CI 合格；CI 不替代 GMS 真机通行密钥流程验收。
 - **上游读证**：DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 
+
+## Gboard 剪贴板历史取消数量上限（2026-12-20）
+
+- **调整**：移除查询参数中的 `limit 5`，改为仅按 `timestamp DESC` 排序；同时保留时间下限放宽逻辑，避免旧记录被时间条件截断。
+- **边界**：仅改写 Gboard 已识别的原始查询，不修改其他查询参数，也不改变原始参数数组。
+- **测试**：覆盖无时间参数、仅数量限制、其他参数保持不变等场景。
+- **验收边界**：CI 通过后仍需确认目标 Gboard 版本的 Provider 接受无 LIMIT 查询，并实际显示完整历史。
