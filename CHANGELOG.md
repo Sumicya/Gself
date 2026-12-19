@@ -6,6 +6,7 @@
 - **方法与工具**：把 Hans 策略类加载、签名选择和 Hook 安装整体放入 `runtime.install("Hans GMS 策略查询")`；移除 helper 内部重复的安装包装。Oplus unfreeze 反射调用仍记录普通失败，但显式向上传播 `VirtualMachineError` 与 `ThreadDeath`。
 - **测试回归**：已有 `OplusHookSelectionTest` 覆盖精确签名、缺失签名与 3/4 参数回退；CI 需重新运行完整单元测试、规范扫描、APK 检查。当前改动尚待对应 CI 结果。
 - **外部判据**：在目标 ROM 缺少策略类、缺少精确方法或反射失败时，应只出现 Hans 策略 Hook 组失败/跳过记录，后续 `Oplus Google 防火墙` 仍应尝试安装；虚拟机级错误不被当作普通 ROM 兼容失败吞掉。
+- **上游读证**：规范 Sumicya/selfs@36f7f46a8cd48729b891dec320ab52d2f51aeadf；DietrichGebert/ponytail c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S 93a5847654；nagi-studio/skills 80c8cae1ff；morluto/rea 5a98cfbe75；storytold/craft-anything a348fd398b；Balanov/uncut e9864e42ee；Dodaios/ste80-humanizer 0d6f7994a5；openai/codex-security e038ad4fc4；agentes-chat/agentes-chat c790d27bf2；EL4CTEO/shrink-anything 49383f36ca。
 - **上游读证**：本仓库 HookRuntime 的独立安装边界与 `XposedMain.onSystemServerStarting` 的逐组安装结构；以本次 CI 与真机日志验证实际行为。
 
 ## Gboard 时间条件定位排除 SQL 字面量（2026-12-19）
