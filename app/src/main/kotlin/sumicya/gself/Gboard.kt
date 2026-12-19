@@ -68,6 +68,11 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
         }
     }
 
+    if (args[4] == "timestamp DESC limit 5") {
+        forwarded[4] = "timestamp DESC"
+        changed = true
+    }
+
     return if (changed) forwarded else null
 }
 
