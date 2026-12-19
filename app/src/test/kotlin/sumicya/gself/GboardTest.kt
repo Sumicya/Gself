@@ -44,6 +44,18 @@ class GboardTest {
     }
 
     @Test
+    fun findsTimestampPredicateOutsideQuotedText() {
+        val sql = "title = 'timestamp >= ?' AND kind = ? AND timestamp >= ?"
+        assertEquals(sql.lastIndexOf("timestamp >= ?"), sqlTokenIndexOutsideQuotes(sql, "timestamp >= ?"))
+    }
+
+    @Test
+    fun ignoresTimestampPredicateInsideQuotedText() {
+        val sql = "title = 'timestamp >= ?' AND kind = ?"
+        assertEquals(-1, sqlTokenIndexOutsideQuotes(sql, "timestamp >= ?"))
+    }
+
+    @Test
     fun handlesEscapedSqlQuotesWhenCountingPlaceholders() {
         val sql = "title = 'it''s ?' AND kind = ? AND timestamp >= ?"
         assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
