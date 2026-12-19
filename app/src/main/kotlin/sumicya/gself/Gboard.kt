@@ -76,6 +76,7 @@ internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     return if (changed) forwarded else null
 }
 
+// SQL literals may contain the predicate text; only match executable SQL outside quotes.
 internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
     if (token.isEmpty()) return -1
     var quote: Char? = null
