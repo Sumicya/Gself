@@ -71,6 +71,31 @@ class GboardTest {
     }
 
     @Test
+    fun ignoresTimestampPredicateInsideSqlComments() {
+        val blockComment = "title = ? /* timestamp >= ? */ AND kind = ?"
+        val lineComment = "title = ? -- timestamp >= ?\nAND kind = ?"
+        assertEquals(-1, sqlTokenIndexOutsideQuotes(blockComment, "timestamp >= ?"))
+        assertEquals(-1, sqlTokenIndexOutsideQuotes(lineComment, "timestamp >= ?"))
+    }
+
+    @Test
+    fun ignoresCommentPlaceholdersWhenCountingSelectionArguments() {
+        val sql = "kind = ? /* ? timestamp >= ? */ AND title = ? -- ? timestamp >= ?\nAND timestamp >= ?"
+        assertEquals(sql.lastIndexOf("timestamp >= ?"), sqlTokenIndexOutsideQuotes(sql, "timestamp >= ?"))
+        assertEquals(2, sqlPlaceholderCount(sql, sql.lastIndexOf("timestamp >= ?")))
+    }
+
+    @Test
+    fun rewritesRealPredicateAfterCommentsWithoutChangingOtherArguments() {
+        val sql = "kind = ? /* timestamp >= ? */ AND title = ? AND timestamp >= ?"
+        val originalArgs = arrayOf("kind", "title", "123")
+        val original = listOf<Any?>(null, null, sql, originalArgs, "timestamp DESC limit 5")
+        val rewritten = rewriteClipboardQueryArgs(original)!!
+        assertArrayEquals(arrayOf("kind", "title", Long.MIN_VALUE.toString()), rewritten[3] as Array<String>)
+        assertArrayEquals(arrayOf("kind", "title", "123"), originalArgs)
+    }
+
+    @Test
     fun countsOnlyPlaceholdersBeforeTheTimestampPredicate() {
         val sql = "kind = ? AND timestamp >= ? AND title = ?"
         assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
