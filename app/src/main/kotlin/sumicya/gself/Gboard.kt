@@ -97,6 +97,7 @@ internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
     }
     return -1
 }
+
 internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
     var count = 0
     var quote: Char? = null
