@@ -1,3 +1,13 @@
+## 失败摘要摘录保留原始字符（2026-12-20）
+
+- **触发问题**：复核三行失败摘要时发现，摘录管道对 `head -n 1` 已经输出的单行文本再次执行 `tr`，转义字符可能把原文中的普通字母一并替换，破坏错误摘录。
+- **顶尖实践还会补什么**：摘要应只截断长度，不改写错误内容；单行来源不需要再做换行转换，避免转义层次造成字符集损坏。
+- **原始材料**：`.github/workflows/build.yml` 的失败摘要步骤；规范 `Sumicya/selfs/GLOBAL.md`（`fda5eb617926f0ddf76a37fbd70d0e73de6d53f9`）。
+- **方法与工具**：移除多余 `tr`，保留 `head -n 1 | cut -c1-240`；结论、命令、摘录仍各输出一次且顺序固定。
+- **回归测试**：`python3 tools/check.py` 检查三个摘要标签恰好各出现一次；CI 构建成功路径应跳过失败摘要，失败路径由固定三行 shell 步骤输出。
+- **外部判据**：`python3 tools/check.py` 通过；故障时摘录保持首个错误行原字符，最多 240 字符，不进行字母替换。
+- **范围**：只修正失败摘要摘录文本处理，不改 APK 构建、去号摘要、上传条件或 Hook 行为。
+- **上游读证**：规范 Sumicya/selfs@fda5eb617926f0ddf76a37fbd70d0e73de6d53f9；DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
 ## APK 去号摘要决定 Gself 是否上传（2026-12-20）
 
 - **触发问题**：`tools/version.py` 用源码树指纹近似 APK 内容，不能识别构建后的实际包是否与最新产物相同；原上传步骤无条件执行。失败摘要也不是附录 B 要求的固定三行。

@@ -155,7 +155,7 @@ jobs:
           echo "结论：Gself 构建或校验失败，见上方首个红叉步骤"
           echo "命令：见首个失败步骤的 run:/with: 原文"
           if [[ -s build-error.txt ]]; then
-            excerpt="$(head -n 1 build-error.txt | tr '\\n' ' ' | cut -c1-240)"
+            excerpt="$(head -n 1 build-error.txt | cut -c1-240)"
           else
             excerpt="见首个失败步骤日志末 20 行"
           fi
