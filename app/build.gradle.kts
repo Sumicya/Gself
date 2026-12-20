@@ -13,7 +13,7 @@ android {
         // 只做新包：广播出口只实现 Android 16+ 的 AMS 入口，低版本由 minSdk 在安装时拒绝。
         minSdk = 36
         targetSdk = 36
-        // 版本由 CI 的 tools/version.py 一处算定，经 -PversionName / -PversionCode 传入；
+        // 版本由 CI 的 tools/version_source.py 一处算定，经 -PversionName / -PversionCode 传入；
         // 本地不传就是非发行版（versionName 带 dev-、versionCode=1），绝不伪装成发行版本。
         val buildNumber = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
         versionName = providers.gradleProperty("versionName").orNull ?: "dev-$buildNumber"

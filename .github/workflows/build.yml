@@ -1,4 +1,4 @@
-# Gself 出包：push（改动产物面）与手动触发都出 debug APK，产物名 Gself-<五段版本>，留 5 天。
+# Gself 出包：push（改动产物面）与手动触发都构建 debug APK；去号内容变化才上传，产物名 Gself-<五段版本>，留 5 天。
 # 号源见规范 §6：第四段按去版本号内容判定；第五段与 versionCode 均绑定 github.run_number。清理在独立 job，构建红了也照跑。
 name: build
 
@@ -96,13 +96,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check.py
 
-      - name: 算版本 yy.m.d.当日号.CI总序号
+      - name: 号源算法回归测试
+        run: python3 -m unittest discover -s app/src/test/python -p 'test_*.py'
+
+      - name: 算候选号 yy.m.d.当日号.总序号
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: python3 tools/version.py
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: python3 tools/version_source.py candidate
 
       - name: 测试与构建
         shell: bash
@@ -116,23 +118,48 @@ jobs:
             while IFS= read -r line; do
               echo "::error::$(printf '%s' "$line" | tr '\n' ' ' | head -c 400)"
             done < build-error.txt
-            sum=$(head -c 2000 build-error.txt)
-            { echo '### 构建失败'; echo '```'; printf '%s' "$sum"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Gself-${{ env.VERSION_NAME }}.apk"
+          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
 
       - name: 核 APK（入口类／原生库／许可／图标／体积）
         run: python3 tools/apkcheck.py
 
-      - name: 上传产物
+      - name: 计算 APK 去号摘要
+        run: |
+          APK="app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
+          python3 tools/version_source.py digest "$APK"
+
+      - name: 定号（去号摘要比对最新产物）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          APK="app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
+          python3 tools/version_source.py settle "$APK"
+
+      - name: 上传产物（仅内容变化）
+        if: env.GSELF_UPLOAD == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: Gself-${{ env.VERSION_NAME }}
-          path: ${{ github.workspace }}/app/build/outputs/apk/debug/Gself-${{ env.VERSION_NAME }}.apk
+          name: Gself-${{ env.GSELF_VERSION }}
+          path: ${{ github.workspace }}/app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk
           retention-days: 5
           if-no-files-found: error
           overwrite: true
+
+      - name: 失败摘要（结论／命令／摘录）
+        if: failure()
+        run: |
+          echo "结论：Gself 构建或校验失败，见上方首个红叉步骤"
+          echo "命令：见首个失败步骤的 run:/with: 原文"
+          if [[ -s build-error.txt ]]; then
+            excerpt="$(head -n 1 build-error.txt | tr '\\n' ' ' | cut -c1-240)"
+          else
+            excerpt="见首个失败步骤日志末 20 行"
+          fi
+          echo "摘录：${excerpt}"
 
   cleanup-artifacts:
     name: 清理

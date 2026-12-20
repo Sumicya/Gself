@@ -16,7 +16,7 @@ LSPosed Hook 模块，面向 Android 16+（API 36+）及已 Root 设备。针对
 
 通知保留只拦 reason 5，因此应用卸载、更新或禁用时可能暂时留下通知。ColorOS 私有类和方法随固件变化，必须以设备日志与实际行为验证。Hook 安装状态、首次 FCM 放行和限流后的通知保留事件写入 LSPosed 模块日志；高频 FCM 事件仅限流写入 logcat。此前旧实现曾在 Android 17 / API 37 设备上验证 system_server 广播入口与 ColorOS 解冻路径；本次完整重写仍须重新安装复验，不能沿用旧版真机结论。
 
-许可：GPL-3.0-or-later，完整许可随 APK 附带。维护规范：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)。
+许可：GPL-3.0-or-later，完整许可随 APK 附带。
 
 ## 从哪下
 
@@ -51,3 +51,5 @@ su -c "pm uninstall sumicya.gself"
 ```
 
 停用或卸载后重启一次，使 system_server 中的 Hook 完全退出。
+
+维护规范：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)。

@@ -114,6 +114,8 @@ def check_artifact_step(path: Path, job_name: str, index: int, step: dict[str, A
     if not isinstance(options, dict):
         fail('附录 B', f'{path.name} 的产物步骤 with 不是映射')
         return True
+    if step.get('if') != "env.GSELF_UPLOAD == 'true'":
+        fail('附录 B', f'{path.name} 的产物上传步骤必须受 GSELF_UPLOAD 条件控制')
     for key in ('retention-days', 'if-no-files-found', 'overwrite'):
         if key not in options:
             fail('附录 B', f'{path.name} 的产物步骤缺 {key}')
@@ -152,6 +154,17 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
     cleanup = invokes_cleanup(run_text)
     if cleanup and job.get('if') != 'always()':
         fail('附录 B', f'{path.name} 的清理 job {job_name} 缺 if: always()')
+
+    if job_name == 'build':
+        summaries = [step for step in steps if isinstance(step, dict)
+                     and step.get('name') == '失败摘要（结论／命令／摘录）']
+        if len(summaries) != 1:
+            fail('附录 B', f'{path.name} 构建 job 必须恰有一个三行失败摘要，实际 {len(summaries)} 个')
+        else:
+            summary = str(summaries[0].get('run', ''))
+            for label in ('结论：', '命令：', '摘录：'):
+                if summary.count(label) != 1:
+                    fail('附录 B', f'{path.name} 失败摘要必须且只包含一行 {label}')
 
     upload_count = 0
     for index, step in enumerate(steps, start=1):
@@ -331,41 +344,59 @@ def self_check() -> None:
 
 
 def version_contract() -> None:
-    """第四段按内容判定；第五段与 versionCode 必须绑定同一个 run_number。"""
-    source = (ROOT / 'tools/version.py').read_text(encoding='utf-8')
+    """去号 APK 内容决定是否上传；总序号与 versionCode 绑定同一 run_number。"""
+    source_path = ROOT / 'tools/version_source.py'
+    source = source_path.read_text(encoding='utf-8')
     for required in (
-        'run_number = int(os.environ[\'RUN_NUMBER\'])',
-        'VERSION_CODE={run_number}',
-        'int(version.rsplit(\'.\', 1)[1]) != run_number',
-        "kept = compose_version(tag.rsplit('.', 1)[0], run_number)",
-        "version = compose_version(f'{today}.{daily}', run_number)",
-        'write_env(kept, run_number)',
-        'write_env(version, run_number)',
+        "NAME_RE = re.compile(r'^Gself-",
+        "if cmd == 'digest':",
+        "elif cmd == 'candidate':",
+        "elif cmd == 'settle':",
+        "GSELF_UPLOAD",
+        "GITHUB_RUN_NUMBER",
+        "previous_apk(repo, rid)",
+        "de_numbered_digest(apk)",
     ):
         if required not in source:
-            fail('§6', f'tools/version.py 版本号契约缺失：{required}')
-    for forbidden in ('base + 1', '总序号取最新产物名'):
-        if forbidden in source:
-            fail('§6', f'tools/version.py 仍使用旧总序号算法：{forbidden}')
+            fail('§6', f'tools/version_source.py 号源契约缺失：{required}')
+    if (ROOT / 'tools/version.py').exists():
+        fail('§6', '旧 tools/version.py 仍存在，源码树指纹版本入口未移除')
+    workflow = next((ROOT / '.github/workflows').glob('*.yml')).read_text(encoding='utf-8')
+    for required in (
+        'python3 tools/version_source.py candidate',
+        'python3 tools/version_source.py digest',
+        'python3 tools/version_source.py settle',
+        "if: env.GSELF_UPLOAD == 'true'",
+    ):
+        if required not in workflow:
+            fail('§6', f'工作流号源/上传契约缺失：{required}')
     import importlib.util
-    spec = importlib.util.spec_from_file_location('gself_version_contract', ROOT / 'tools/version.py')
+    spec = importlib.util.spec_from_file_location('gself_version_source', source_path)
     if spec is None or spec.loader is None:
-        fail('§6', '无法加载 tools/version.py 执行版本组合反例')
+        fail('§6', '无法加载 tools/version_source.py 执行版本组合反例')
         return
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     try:
-        actual = module.compose_version('26.12.17.4', 186)
-        if actual != '26.12.17.4.186':
-            fail('§6', f'版本组合反例错误：期望 26.12.17.4.186，实际 {actual}')
+        actual = module.next_version(None, '26.12.17', 186)
+        if actual != '26.12.17.1.186':
+            fail('§6', f'版本候选反例错误：期望 26.12.17.1.186，实际 {actual}')
+        same_day = module.next_version('26.12.17.4.185', '26.12.17', 186)
+        if same_day != '26.12.17.5.186':
+            fail('§6', f'同日候选反例错误：期望 26.12.17.5.186，实际 {same_day}')
+        if module.latest([('Gself-26.12.17.4.185', 1)])[1] != '26.12.17.4.185':
+            fail('§6', 'Gself 最新产物识别反例失败')
+        if module.NAME_RE.fullmatch('Qself-26.12.17.4.185'):
+            fail('§6', '号源错误接受 Qself 产物名')
         try:
-            module.compose_version('26.12.17.4', 0)
+            module.next_version(None, '26.12.17', 0)
         except ValueError:
             pass
         else:
             fail('§6', 'run_number=0 未被拒绝')
-    except (ValueError, TypeError) as exc:
-        fail('§6', f'版本组合反例执行失败：{exc}')
+    except (ValueError, TypeError, IndexError) as exc:
+        fail('§6', f'号源反例执行失败：{exc}')
+
 
 
 def main() -> int:
