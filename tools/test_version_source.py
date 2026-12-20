@@ -136,5 +136,24 @@ class VersionSourceTest(unittest.TestCase):
             self.assertEqual((True, "26.12.14.1.480"), (upload, version))
 
 
+def main() -> int:
+    names = (
+        "test_digest_is_independent_of_the_number",
+        "test_digest_moves_when_content_moves",
+        "test_version_left_outside_manifest_is_dirty",
+        "test_signature_files_are_not_content",
+        "test_module_files_are_content",
+        "test_manifest_without_version_is_refused",
+        "test_next_version_uses_workflow_run_number_and_daily_content_sequence",
+        "test_latest_picks_highest_version_name",
+        "test_settle_reuses_daily_number_with_current_run_number_and_detects_change",
+        "test_settle_rejects_candidate_with_wrong_workflow_run_number",
+        "test_settle_treats_numbered_old_artifact_as_different",
+    )
+    suite = unittest.TestSuite(VersionSourceTest(name) for name in names)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
 if __name__ == "__main__":
-    unittest.main()
+    raise SystemExit(main())

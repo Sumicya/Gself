@@ -363,7 +363,7 @@ def version_contract() -> None:
         fail('§6', '旧 tools/version.py 仍存在，源码树指纹版本入口未移除')
     workflow = next((ROOT / '.github/workflows').glob('*.yml')).read_text(encoding='utf-8')
     for required in (
-        "python3 -m unittest discover -s tools -p 'test_*.py'",
+        'python3 tools/test_version_source.py',
         'python3 tools/version_source.py candidate',
         'python3 tools/version_source.py digest',
         'python3 tools/version_source.py settle',

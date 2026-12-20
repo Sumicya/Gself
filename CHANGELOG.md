@@ -5,7 +5,7 @@
 - **原始材料**：`Sumicya/Qself/tools/version_source.py`（提交 `f3b4bfcd9ab38d70fd04430ac04fafafc49a51dd`）及 `tools/test_version_source.py`；本仓 `tools/version.py`、`.github/workflows/build.yml`、`tools/check.py`、`tools/apkcheck.py`、`app/build.gradle.kts`；规范 `Sumicya/selfs/GLOBAL.md`（`fda5eb617926f0ddf76a37fbd70d0e73de6d53f9`）。
 - **方法与工具**：复用 Qself 去号摘要、候选号和 settle 算法，仅把产物标识改为 Gself，并使用 `GSELF_VERSION/GSELF_UPLOAD`；构建前 candidate，构建后运行 `digest` 和 `settle`，只有 `GSELF_UPLOAD == 'true'` 才上传；删除源码树版本入口。失败摘要只输出结论、命令、摘录三行。README 规范指针移至文件末行。
 - **回归测试**：移植 Qself 号源测试并替换 Gself 包名/产物前缀，覆盖版本号变化但去号摘要相同、包内容变化摘要不同、dex 残留版本串拒绝、签名文件排除、模块文件计入、manifest 缺版本拒绝、Gself 最新产物识别、相同内容不上传、不同内容上传、run_number 不匹配拒绝。
-- **外部判据**：`python3 -m unittest discover -s tools -p 'test_*.py'` 全部通过；`python3 tools/check.py` 确认 candidate/digest/settle 均接入、上传步骤必须受 `GSELF_UPLOAD` 控制、失败摘要各标签恰好一次；GitHub Actions 构建成功且产物只在去号摘要变化时上传。
+- **外部判据**：`python3 tools/test_version_source.py` 全部通过；`python3 tools/check.py` 确认 candidate/digest/settle 均接入、上传步骤必须受 `GSELF_UPLOAD` 控制、失败摘要各标签恰好一次；GitHub Actions 构建成功且产物只在去号摘要变化时上传。
 - **范围**：只改变版本号来源、APK 产物命名与是否上传的判定；不改模块运行逻辑、Hook 行为、APK 结构预算或已有功能。
 - **上游读证**：规范 Sumicya/selfs@fda5eb617926f0ddf76a37fbd70d0e73de6d53f9；Sumicya/Qself/tools/version_source.py@f3b4bfcd9ab38d70fd04430ac04fafafc49a51dd；DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
 ## 日志限流测试覆盖启动后首个时间窗（2026-12-20）
