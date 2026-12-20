@@ -199,6 +199,8 @@ def main() -> int:
     problems: list[str] = []
     with zipfile.ZipFile(apk) as z:
         infos = {i.filename: i for i in z.infolist()}
+        if 'META-INF/version-control-info.textproto' in infos:
+            problems.append('APK 含 AGP Git revision 元数据，导致去号摘要随提交 SHA 变化')
         dex = b''.join(z.read(n) for n in infos if n.startswith('classes') and n.endswith('.dex'))
         native = infos[SO].compress_size
         stored = infos[SO].compress_type == zipfile.ZIP_STORED

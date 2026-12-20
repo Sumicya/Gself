@@ -18,6 +18,11 @@ env:
   SEGMENTS: '5'
   CLEANUP_APPLY: 'true'
 
+# 串行化完整 workflow，避免上一轮 cleanup 占用 build 并发组并取消下一轮构建。
+concurrency:
+  group: gself-workflow
+  cancel-in-progress: false
+
 jobs:
   build:
     name: 构建
@@ -28,11 +33,13 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: 取代码
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 2
 
       - name: 装 JDK 21
+        id: java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6
         with:
           java-version: '21'
@@ -40,13 +47,21 @@ jobs:
           cache: gradle
 
       - name: 授予 gradlew 执行权限
-        run: chmod +x gradlew
+        id: permissions
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-permissions.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-permissions.log") 2>&1
+          chmod +x gradlew
 
       - name: 读取重构前后 Kotlin 行数
+        id: line_count
         env:
           PUSH_BASE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-line-count.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-line-count.log") 2>&1
           base="$PUSH_BASE_SHA"
           if [[ -z "$base" || "$base" =~ ^0{40}$ ]]; then
             base="$(git rev-parse HEAD^ 2>/dev/null || true)"
@@ -86,60 +101,92 @@ jobs:
           cat line-counts.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: 扫残留死码与零用导入
-        run: python3 tools/deadcode.py
+        id: deadcode
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-deadcode.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-deadcode.log") 2>&1
+          python3 tools/deadcode.py
 
       - name: 装 PyYAML（自检要用它解析工作流）
-        run: python3 -m pip install --quiet --break-system-packages pyyaml
+        id: yaml
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-yaml.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-yaml.log") 2>&1
+          python3 -m pip install --quiet --break-system-packages pyyaml
 
       - name: 核规范硬项（对外动作／工作流格式／脚本位置／文档／读证）
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/check.py
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-check.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-check.log") 2>&1
+          python3 tools/check.py
 
       - name: 号源算法回归测试
-        run: python3 tools/test_version_source.py
+        id: version_test
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-version-test.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-version-test.log") 2>&1
+          python3 tools/test_version_source.py
 
       - name: 算候选号 yy.m.d.当日号.总序号
+        id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-        run: python3 tools/version_source.py candidate
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-candidate.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-candidate.log") 2>&1
+          python3 tools/version_source.py candidate
 
       - name: 测试与构建
-        shell: bash
+        id: build_apk
         run: |
-          set -o pipefail
-          if ! ./gradlew -PversionName="${{ env.VERSION_NAME }}" -PversionCode="${{ env.VERSION_CODE }}" test assembleDebug 2>&1 | tee build.log; then
-            # 只留 Gradle 的收尾话看不出去哪一行错。先挑编译/测试错误行，挑不到再退回末尾。
-            { grep -nE '^e: |^w: .*error|error:|FAILED|Execution failed|expected|Unresolved' build.log | head -40
-              echo '--- build.log 末尾 ---'; tail -20 build.log; } > build-error.txt || true
-            # 每一行都折成一条注解：日志接口取不到时，注解是唯一还读得到的东西。
-            while IFS= read -r line; do
-              echo "::error::$(printf '%s' "$line" | tr '\n' ' ' | head -c 400)"
-            done < build-error.txt
-            exit 1
-          fi
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-build.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-build.log") 2>&1
+          ./gradlew -PversionName="${{ env.VERSION_NAME }}" -PversionCode="${{ env.VERSION_CODE }}" test assembleDebug
           mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
 
       - name: 核 APK（入口类／原生库／许可／图标／体积）
-        run: python3 tools/apkcheck.py
+        id: apkcheck
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-apkcheck.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-apkcheck.log") 2>&1
+          python3 tools/apkcheck.py
 
       - name: 计算 APK 去号摘要
+        id: digest
         run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-digest.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-digest.log") 2>&1
           APK="app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
           python3 tools/version_source.py digest "$APK"
 
       - name: 定号（去号摘要比对最新产物）
+        id: settle
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
+          set -euo pipefail
+          trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-settle.command"; exit "$rc"' ERR
+          exec > >(tee "$RUNNER_TEMP/gself-settle.log") 2>&1
           APK="app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
           python3 tools/version_source.py settle "$APK"
 
       - name: 上传产物（仅内容变化）
+        id: upload
         if: env.GSELF_UPLOAD == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
@@ -150,16 +197,72 @@ jobs:
           overwrite: true
 
       - name: 失败摘要（结论／命令／摘录）
+        id: failure_summary
         if: failure()
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          JAVA_OUTCOME: ${{ steps.java.outcome }}
+          PERMISSIONS_OUTCOME: ${{ steps.permissions.outcome }}
+          LINE_COUNT_OUTCOME: ${{ steps.line_count.outcome }}
+          DEADCODE_OUTCOME: ${{ steps.deadcode.outcome }}
+          YAML_OUTCOME: ${{ steps.yaml.outcome }}
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          VERSION_TEST_OUTCOME: ${{ steps.version_test.outcome }}
+          CANDIDATE_OUTCOME: ${{ steps.candidate.outcome }}
+          BUILD_OUTCOME: ${{ steps.build_apk.outcome }}
+          APKCHECK_OUTCOME: ${{ steps.apkcheck.outcome }}
+          DIGEST_OUTCOME: ${{ steps.digest.outcome }}
+          SETTLE_OUTCOME: ${{ steps.settle.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
         run: |
-          echo "结论：Gself 构建或校验失败，见上方首个红叉步骤"
-          echo "命令：见首个失败步骤的 run:/with: 原文"
-          if [[ -s build-error.txt ]]; then
-            excerpt="$(head -n 1 build-error.txt | cut -c1-240)"
+          set -euo pipefail
+          write_summary() {
+            local conclusion="$1" command="$2" logfile="$3" excerpt
+            if [[ -s "${logfile%.log}.command" ]]; then
+              command="$(cat "${logfile%.log}.command")"
+            fi
+            if [[ -s "$logfile" ]]; then
+              excerpt="$(tail -n 12 "$logfile" | tr '\n' ' ' | cut -c1-1200)"
+            else
+              excerpt="该 action 未提供 shell 日志；对应步骤的失败详情见本次 job 原始日志"
+            fi
+            {
+              printf '结论：%s\n' "$conclusion"
+              printf '命令：%s\n' "$command"
+              printf '摘录：%s\n' "$excerpt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          if [[ "$CHECKOUT_OUTCOME" == failure ]]; then
+            write_summary "取代码失败" "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" "$RUNNER_TEMP/no-checkout.log"
+          elif [[ "$JAVA_OUTCOME" == failure ]]; then
+            write_summary "JDK 安装失败" "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880" "$RUNNER_TEMP/no-java.log"
+          elif [[ "$PERMISSIONS_OUTCOME" == failure ]]; then
+            write_summary "授予 gradlew 执行权限失败" "chmod +x gradlew" "$RUNNER_TEMP/gself-permissions.log"
+          elif [[ "$LINE_COUNT_OUTCOME" == failure ]]; then
+            write_summary "Kotlin 行数基线统计失败" "读取 push 前 SHA、git show 与 wc -l" "$RUNNER_TEMP/gself-line-count.log"
+          elif [[ "$DEADCODE_OUTCOME" == failure ]]; then
+            write_summary "死码扫描失败" "python3 tools/deadcode.py" "$RUNNER_TEMP/gself-deadcode.log"
+          elif [[ "$YAML_OUTCOME" == failure ]]; then
+            write_summary "PyYAML 安装失败" "python3 -m pip install --quiet --break-system-packages pyyaml" "$RUNNER_TEMP/gself-yaml.log"
+          elif [[ "$CHECK_OUTCOME" == failure ]]; then
+            write_summary "规范硬项检查失败" "python3 tools/check.py" "$RUNNER_TEMP/gself-check.log"
+          elif [[ "$VERSION_TEST_OUTCOME" == failure ]]; then
+            write_summary "号源回归测试失败" "python3 tools/test_version_source.py" "$RUNNER_TEMP/gself-version-test.log"
+          elif [[ "$CANDIDATE_OUTCOME" == failure ]]; then
+            write_summary "版本候选号计算失败" "python3 tools/version_source.py candidate" "$RUNNER_TEMP/gself-candidate.log"
+          elif [[ "$BUILD_OUTCOME" == failure ]]; then
+            write_summary "Gradle 单元测试或 APK 构建失败" "./gradlew -PversionName=… -PversionCode=… test assembleDebug" "$RUNNER_TEMP/gself-build.log"
+          elif [[ "$APKCHECK_OUTCOME" == failure ]]; then
+            write_summary "APK 结构与预算检查失败" "python3 tools/apkcheck.py" "$RUNNER_TEMP/gself-apkcheck.log"
+          elif [[ "$DIGEST_OUTCOME" == failure ]]; then
+            write_summary "APK 去号摘要计算失败" "python3 tools/version_source.py digest <APK>" "$RUNNER_TEMP/gself-digest.log"
+          elif [[ "$SETTLE_OUTCOME" == failure ]]; then
+            write_summary "版本定号失败" "python3 tools/version_source.py settle <APK>" "$RUNNER_TEMP/gself-settle.log"
+          elif [[ "$UPLOAD_OUTCOME" == failure ]]; then
+            write_summary "APK 产物上传失败" "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" "$RUNNER_TEMP/no-upload.log"
           else
-            excerpt="见首个失败步骤日志末 20 行"
+            write_summary "构建 job 失败，未匹配到已登记步骤" "查看本次 job 的失败步骤" "$RUNNER_TEMP/no-matched-step.log"
           fi
-          echo "摘录：${excerpt}"
 
   cleanup-artifacts:
     name: 清理

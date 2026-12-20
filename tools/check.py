@@ -165,6 +165,15 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
             for label in ('结论：', '命令：', '摘录：'):
                 if summary.count(label) != 1:
                     fail('附录 B', f'{path.name} 失败摘要必须且只包含一行 {label}')
+            for required in ('$GITHUB_STEP_SUMMARY', 'tail -n 12'):
+                if required not in summary:
+                    fail('附录 B', f'{path.name} 失败摘要缺少日志摘要契约：{required}')
+            for step in steps:
+                if not isinstance(step, dict) or step is summaries[0] or not step.get('run'):
+                    continue
+                run = str(step['run'])
+                if '$BASH_COMMAND' not in run or 'tee "$RUNNER_TEMP/' not in run:
+                    fail('附录 B', f'{path.name} 的构建 shell 步骤 {step.get("name")!r} 未记录真实失败命令并保存日志')
 
     upload_count = 0
     for index, step in enumerate(steps, start=1):
@@ -190,6 +199,12 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
     if document is None:
         return
     check_workflow_header(path, document, names)
+
+    concurrency = document.get('concurrency') or {}
+    if (not isinstance(concurrency, dict)
+            or concurrency.get('group') != f'{ROOT.name.lower()}-workflow'
+            or str(concurrency.get('cancel-in-progress', '')).lower() != 'false'):
+        fail('附录 B', f'{path.name} 顶层缺少完整 workflow 并发锁（{ROOT.name.lower()}-workflow）')
 
     jobs = document.get('jobs') or {}
     if not isinstance(jobs, dict):
@@ -361,6 +376,9 @@ def version_contract() -> None:
             fail('§6', f'tools/version_source.py 号源契约缺失：{required}')
     if (ROOT / 'tools/version.py').exists():
         fail('§6', '旧 tools/version.py 仍存在，源码树指纹版本入口未移除')
+    gradle = (ROOT / 'app/build.gradle.kts').read_text(encoding='utf-8')
+    if 'vcsInfo {' not in gradle or 'include = false' not in gradle:
+        fail('§6', 'Gradle 未通过 VcsInfo.include=false 禁用随提交 SHA 变化的 APK 元数据')
     workflow = next((ROOT / '.github/workflows').glob('*.yml')).read_text(encoding='utf-8')
     for required in (
         'python3 tools/test_version_source.py',

@@ -1,3 +1,14 @@
+## APK 去号摘要排除 AGP Git revision 元数据并恢复可复现构建（2026-12-20）
+
+- **触发问题**：Run 216 与 Run 217 的 APK 去号摘要不同。按 `tools/version_source.py` 规范化逐条比较后，15 个计入条目中仅 `META-INF/version-control-info.textproto` 不同；其内容分别写入两个 Git commit SHA。该条目是 AGP 自动生成的版本控制元数据，不承载模块运行逻辑，却把提交身份带入去号内容。
+- **顶尖实践还会补什么**：先以最终 APK 的规范化条目哈希定位差异，再从打包入口排除无运行价值的可变元数据，并在 APK 检查中拒绝其重新出现；连续两次相同源码构建必须得到相同去号摘要，第二次应跳过上传。
+- **原始材料**：Run 216 artifact 17359147286（APK 501,365 B，去号 SHA-256 `b6df4c591a4dcaed38dc806a4691ae8e18833b71648eb85d98fa4698bd16d2ff`）；Run 217 artifact 17358294918（APK 501,369 B，去号 SHA-256 `1db2287669a7db7246657ea2833a33e3938f0209b570ea3565c74110807a46bc`）；`tools/version_source.py`、`app/build.gradle.kts`、`tools/apkcheck.py`；规范 `Sumicya/selfs/GLOBAL.md`@61eed20e584a66ad1fe1f25a6fe00f0f9148dfb9。
+- **方法与工具**：首次尝试 packaging.resources.excludes 无法移除 AGP 在 APK 打包阶段直接生成的元数据，Run 224 已实测该方法无效；改用 AGP `BuildType.vcsInfo { include = false }` 正式关闭 VCS 信息生成，APK 检查保留禁止该条目的断言。失败摘要复用 Qself `.github/workflows/build.yml` 的 ERR trap、`$BASH_COMMAND`、逐步日志 tee 和末尾 12 行摘录，写入 `$GITHUB_STEP_SUMMARY`。 同时复用 Qself 的顶层 workflow 并发锁，保证 build 与 cleanup 串行且不会取消下一轮构建。
+- **回归测试**：`python3 tools/test_version_source.py`、`python3 tools/check.py`、`python3 tools/apkcheck.py`；同一分支提交连续两次构建，逐条比对规范化条目与去号 SHA-256，第二次 CI 必须判定 `GSELF_UPLOAD=false` 且不产生新 artifact。
+- **外部判据**：APK 中不再含 `META-INF/version-control-info.textproto`；除版本元数据与签名外的规范化条目完全一致；两次相同源码构建的去号 SHA-256 相同，第二次上传步骤 skipped；失败 job 的 Step Summary 正好三行，命令来自失败步骤 ERR trap 记录的 `BASH_COMMAND`，摘录来自日志末尾。
+- **范围**：只排除不参与运行的 AGP Git revision 元数据、增加 APK 防回归断言并修复 CI 失败摘要；不改 Kotlin/Hook 行为、版本算法或既有上传判据。
+- **上游读证**：规范 Sumicya/selfs@61eed20e584a66ad1fe1f25a6fe00f0f9148dfb9；Sumicya/Qself/.github/workflows/build.yml@25ab2d927c5ca2463d2c5b8bbe55879bbd6c4656；DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67；elder-plinius/CL4R1T4S@93a5847654；nagi-studio/skills@80c8cae1ff；morluto/rea@5a98cfbe75；storytold/craft-anything@a348fd398b；Balanov/uncut@e9864e42ee；Dodaios/ste80-humanizer@0d6f7994a5；openai/codex-security@e038ad4fc4；agentes-chat/agentes-chat@c790d27bf2；EL4CTEO/shrink-anything@49383f36ca。
+
 ## 失败摘要摘录保留原始字符（2026-12-20）
 
 - **触发问题**：复核三行失败摘要时发现，摘录管道对 `head -n 1` 已经输出的单行文本再次执行 `tr`，转义字符可能把原文中的普通字母一并替换，破坏错误摘录。
