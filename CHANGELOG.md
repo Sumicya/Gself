@@ -1,3 +1,11 @@
+## 对齐 2026-12-21 规范：号源说明改引 §6、撤附录 A 齐读门禁、合并用户区间常量（2026-12-21）
+
+- **触发需求**：`Sumicya/selfs/GLOBAL.md` 生效提交 `9f58b1cc643bd60db09539e1b4f18e3e59b681ca`（`wc -c` 19,099 B，采样 2026-12-21 21:20 +0800）把当日号算法写进 §6、删掉 §7 的六仓授权。本仓四处口径仍停在旧版本：`tools/version_source.py` 开篇按不存在的 §13 说「第四段由去版本号后的内容决定」；`tools/cleanup.py` 判据四注释说总序号与 run_number 不再相等，并把裁决指向已删除的 `tools/version.py`；`tools/check.py` 的 `read_proof()` 要求每个变更条目齐读附录 A 十份上游，与 §2「按需读取，不要求每轮齐读」和 §8「禁止过程表」冲突；`Push.kt` 与 `Oplus.kt` 各自定义一份 100000。
+- **变更内容**：号源模块开篇按 §6 重述（当日号读最新未过期产物名，与它同日加 1、跨日归 1；去号哈希只决定这一轮是否出包；第五段恒为本次 run_number）；清理脚本判据四只留「名字总序号不得超过来源 run 的 run_number」这一必要条件，改写注释与无合规产物时的过渡分支说明；`tools/check.py` 删掉 `read_proof()` 与 `REQUIRED_READS`，改为核 CHANGELOG 的 §8 禁用词（待办标记）；用户区间常量合并为 `Push.kt` 的 `internal const val ANDROID_USER_RANGE`，`Oplus.kt` 三处引用改用它。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留问题 0 处、盲区 11 条、号源 11 项测试）。反例两条：变更条目去掉上游列表后检查仍通过（齐读门禁确已撤）；CHANGELOG 末尾追加一行待办标记后 `tools/check.py` 报 `§8 CHANGELOG.md 出现禁用词` 并退出 1。Kotlin 改动由 CI 的 `./gradlew test assembleDebug` 编译与单测验收，本地无 Gradle 依赖网络，未运行。
+- **规模**：只改说明、检查门禁与常量来源，不动 Hook 判定、号源算法、README 结构和工作流字段。行数（`wc -l`）：`tools/version_source.py` 279→282、`tools/cleanup.py` 232→231、`tools/check.py` 455→442、`Push.kt` 56→57、`Oplus.kt` 307→306、`CHANGELOG.md` 164→172；总量下降来自删掉齐读门禁与重复常量。
+- **分支**：上轮工作分支 `arena/05711a45-gself` 的头与 `main` 同为 `461d8edcc88de7374e00864730cd45c08bd00f08`，其内容已在本轮基线内；按本轮指令删除该远端分支，恢复点即上述 SHA。
+
 ## 同步统一 README、失败摘要与当日号规则（2026-12-21）
 
 - **触发需求**：按 `Sumicya/selfs/GLOBAL.md` 8d5f38d 的统一规则，README 标题及末行、构建 job 名和失败摘要格式需跨仓一致；§6 最新算法以最新未过期产物名决定当日号，并在下载实际旧 APK 后重新计算去号哈希。本仓早前仍用旧口径。规范读证：`Sumicya/selfs/GLOBAL.md`，生效提交 `9f58b1cc643bd60db09539e1b4f18e3e59b681ca`；所有 heads 中 `main` 与 `arena/a9ad8f17-selfs` 均为该 SHA，open PR 为 0；文件 19,099 B，SHA-256 `fd5d81f99e4a268eaffdf262b5a304bd62fc5ea063607d18850bde8f31dd2d67`。采样 2026-12-21 19:05:16 +0800。首行 `# Sumicya 规范`；中间第 77 行是关于 CHANGELOG 记录现行决定与历史、错误更正另起新条及不留待办/过程表的要求。；末行以 `LICENSE 使用 GPL-3.0 全文（35,149 B）` 开头，含许可、字体和仓库约束。

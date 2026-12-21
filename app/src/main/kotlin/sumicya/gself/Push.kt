@@ -2,7 +2,8 @@ package sumicya.gself
 
 import android.content.Intent
 
-private const val ANDROID_USER_RANGE = 100_000
+// Android 每个用户占 100000 个 appId；Push 与 Oplus 的 uid 判据共用这一处定义。
+internal const val ANDROID_USER_RANGE = 100_000
 internal const val GOOGLE_RESTRICT_CHANGE_ACTION = "oplus.intent.action.google_restrict_change"
 
 object Push {

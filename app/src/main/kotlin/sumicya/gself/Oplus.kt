@@ -18,7 +18,6 @@ private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManageme
 private const val BATTERY_PACKAGE = "com.oplus.battery"
 private const val IGNORE_GMS_USER_SET = "IgnoreGmsUserSet"
 private const val FIREWALL_REJECT = 2
-private const val USER_RANGE = 100_000
 private const val UID_CACHE_LIMIT = 64
 private const val WAKELOCK_TAG = "FCMXX"
 private const val WAKELOCK_OWNER = "Gself"
@@ -55,7 +54,7 @@ internal object OplusRuntime {
 
     fun gmsAppId(): Int {
         if (gmsAppIdValue >= 0) return gmsAppIdValue
-        val resolved = packageUid(GMS)?.rem(USER_RANGE) ?: return -1
+        val resolved = packageUid(GMS)?.rem(ANDROID_USER_RANGE) ?: return -1
         gmsAppIdValue = resolved
         return resolved
     }
@@ -113,7 +112,7 @@ internal object OplusRuntime {
     fun googleAppIds(): Set<Int> {
         googleAppIdsCache.get()?.let { return it }
         val resolved = googlePackages.mapNotNull { packageName ->
-            packageUid(packageName)?.rem(USER_RANGE)
+            packageUid(packageName)?.rem(ANDROID_USER_RANGE)
         }.toSet()
         if (resolved.isNotEmpty()) googleAppIdsCache.compareAndSet(null, resolved)
         return googleAppIdsCache.get() ?: resolved
@@ -304,4 +303,4 @@ internal fun shouldDropGoogleFirewallReject(
     batterySwitchesUnavailable: Boolean,
 ): Boolean =
     batterySwitchesUnavailable && rule == FIREWALL_REJECT && uid >= 0 &&
-        uid % USER_RANGE in googleAppIds
+        uid % ANDROID_USER_RANGE in googleAppIds

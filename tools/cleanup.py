@@ -146,11 +146,10 @@ if SEGMENTS >= 5:
                                   f"删 {a['name']}（id={a['id']} rn={rn}）"))
     survivors = [(a, ws, seg) for a, ws, seg in survivors if a["id"] not in dup_ids]
 
-# 判据四：号源口径。规范 §6 把总序号从「＝run_number」改成
-# 「＝最新产物名里的总序号＋1，不读运行历史」，两者不再相等，所以不能像旧版那样要求相等，
-# 否则新口径产物一上传就被这里删掉（2026-11-26 的 124 就是这样丢的）。
-# 现在只查一条必要条件：总序号不得超过来源运行的 run_number。它保证产物名不会跑到未来，
-# 两条口径都满足这一条；真正的号源判据在 version.py，这里不重复裁决。
+# 判据四：号源口径。§6 规定第五段总序号固定等于产生该产物的 workflow run_number，
+# 所以这里只查一条必要条件：名字总序号不得超过来源运行的 run_number。它保证产物名不会
+# 跑到未来，对旧口径产物同样成立（旧口径曾按「最新总序号＋1」出号，会小于 run_number）。
+# 去号哈希与当日号的裁决在 tools/version_source.py，这里不重复。
 quota, old_style = [], []
 for a, ws, seg in survivors:
     rn = run_by_id.get(a["workflow_run"]["id"], {}).get("run_number")
@@ -164,7 +163,7 @@ if quota:
     for a, ws, why in old_style:
         drop_a.append((a, ws, why))
 else:
-    # 过渡期：全仓还没有一个满足新口径的产物时，暂留最新 1 个旧产物，等新口径产物上传后再清零。
+    # 全仓还没有一个满足必要条件的产物时，暂留最新 1 个，避免一次清空；下一轮再收口。
     old_style.sort(key=lambda t: (t[0]["created_at"], t[0]["id"]), reverse=True)
     quota = [(a, ws) for a, ws, _ in old_style[:1]]
     for a, ws, why in old_style[1:]:
