@@ -23,7 +23,7 @@
 变了它变，编号该涨）。
 
 去号内容＝APK 计入条目按名排序，逐条写成 `[名][0][8 字节长度][去号后字节]` 拼成的流，
-哈希＝这条流的 sha256。zip 压缩流、时间戳、条目录入顺序不进流，同一份内容重出同哈希。
+将该流送给系统 `sha256sum`。zip 压缩流、时间戳、条目录入顺序不进流，同一份内容重出同哈希。
 
 子命令：
   digest <apk>   当场算这枚 APK 的去号哈希（含号就报出来，退出 1）
@@ -32,7 +32,6 @@
                  相同 → false（重用日期和当日号，末段仍用本次 run_number，不上传）
                  不同 → true（出新包，号＝候选号）
 """
-import hashlib
 import io
 import os
 import re
@@ -105,7 +104,7 @@ def parse_manifest(data: bytes) -> tuple[str, bytes]:
                     rid = resmap[aname] if aname < len(resmap) else 0
                     nm = strings[aname]
                     ns_uri = '' if ans == 0xFFFFFFFF else strings[ans]
-                    if (ns_uri == ANDROID_NS and nm in ('versionCode', 'versionName')) \
+                    if (ns_uri == ANDROID_NS and nm in ('versionCode', 'versionCodeMajor', 'versionName')) \
                             or rid in (RES_VERSION_CODE, RES_VERSION_NAME):
                         if nm == 'versionName':
                             version = strings[vdata] if vtype == 0x03 else (
@@ -126,23 +125,32 @@ def _is_signature(entry: str) -> bool:
         and entry.upper().endswith(SIGNATURE_SUFFIXES)
 
 
+def sha256sum(content: bytes) -> str:
+    """把去号内容流送给系统 sha256sum，不使用 API 摘要或语言库摘要。"""
+    result = subprocess.run(['sha256sum'], input=content, capture_output=True)
+    if result.returncode:
+        sys.exit(f'sha256sum 失败（exit={result.returncode}）：{result.stderr.decode(errors="replace")[:200]}')
+    return result.stdout.split(maxsplit=1)[0].decode('ascii')
+
+
 def de_numbered_digest(apk: bytes) -> tuple[str, str | None, list[str]]:
-    """当场算去号哈希：APK 字节 → (manifest 里的版本串, 十六进制 sha256 或 None, 仍含号的条目)。"""
+    """当场算去号哈希：APK 字节 → (版本串, sha256sum 或 None, 仍含号的条目)。"""
     with zipfile.ZipFile(io.BytesIO(apk)) as z:
         names = sorted(z.namelist())
         if 'AndroidManifest.xml' not in names:
             sys.exit('APK 里没有 AndroidManifest.xml：不是可判的产物，拒绝')
         version, manifest = parse_manifest(z.read('AndroidManifest.xml'))
         v = version.encode('utf-8')
-        dirty, h = [], hashlib.sha256()
+        dirty, content = [], bytearray()
         for name in names:
             if _is_signature(name):
                 continue
             body = manifest if name == 'AndroidManifest.xml' else z.read(name)
             if v in body:
                 dirty.append(name)
-            h.update(name.encode('utf-8') + b'\0' + len(body).to_bytes(8, 'big') + body)
-        return version, (None if dirty else h.hexdigest()), dirty
+            content.extend(name.encode('utf-8') + b'\0' + len(body).to_bytes(8, 'big') + body)
+        digest = None if dirty else sha256sum(bytes(content))
+        return version, digest, dirty
 
 
 def artifacts(repo: str) -> list[tuple[str, int]]:
@@ -181,6 +189,8 @@ def next_version(prev: str | None, today: str, run_number: int) -> str:
     if prev is None:
         return f'{today}.1.{run_number}'
     parts = prev.split('.')
+    if len(parts) == 5 and parts[-1].isdigit() and int(parts[-1]) == run_number:
+        return prev
     daily = int(parts[3]) + 1 if '.'.join(parts[:3]) == today else 1
     return f'{today}.{daily}.{run_number}'
 
@@ -189,8 +199,8 @@ def previous_apk(repo: str, rid: int) -> bytes:
     """下载产物压缩包，取里面那枚 APK 的字节；取不到就非 0，不拿空当相同。"""
     run = subprocess.run(['gh', 'api', f'repos/{repo}/actions/artifacts/{rid}/zip'], capture_output=True)
     if run.returncode != 0:
-        err = run.stderr.decode('utf-8', 'replace').strip()[:300]
-        sys.exit(f'下载最新产物 {rid} 失败（gh 退出码 {run.returncode}）：{err}')
+        # gh 可能把短时签名下载地址写入 stderr；仅报告退出码，不泄漏 URL。
+        sys.exit(f'下载最新产物 {rid} 失败（gh 退出码 {run.returncode}）')
     with zipfile.ZipFile(io.BytesIO(run.stdout)) as z:
         apks = [n for n in z.namelist() if n.endswith('.apk')]
         if len(apks) != 1:

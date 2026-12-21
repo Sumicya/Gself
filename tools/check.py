@@ -8,7 +8,7 @@
 - 脚本位置（§5）：禁止 scripts/、ci/，app/ 与 .github/ 下不得放 Python 脚本。
 - 文档（§8）：README 四节、禁用话术与盲区清单存在。
 - 读证（§2）：CHANGELOG 最新条目含附录 A 十份上游与提交 SHA。
-- 号源（§6）：内容 SHA-256 是最终判据，构建前树指纹只作代理。
+- 号源（§6）：构建后去掉注入版本号，对产物内容执行 sha256sum；与最新有效产物相同才跳过上传。
 
 工作流使用 PyYAML BaseLoader，所有标量按字符串读取，避免 YAML 1.1 把 `on` 解析成布尔键。
 缺少 PyYAML 时退出 2，不把未验证当成通过。
@@ -39,7 +39,7 @@ REQUIRED_READS = (
     'ponytail', 'CL4R1T4S', 'nagi-studio', 'rea', 'craft-anything',
     'uncut', 'ste80', 'codex-security', 'agentes-chat', 'shrink-anything',
 )
-README_SECTIONS = ('## 是什么', '## 从哪下', '## 装', '## 删')
+README_SECTIONS = ('## 是什么', '## 从哪下', '## 怎么装', '## 怎么删')
 
 
 def fail(rule: str, message: str) -> None:
@@ -152,8 +152,12 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
 
     run_text = ' '.join(str(step.get('run', '')) for step in steps if isinstance(step, dict))
     cleanup = invokes_cleanup(run_text)
+    if cleanup and display_name != '清理':
+        fail('附录 B', f'{path.name} 清理 job 的 name 必须为「清理」')
     if cleanup and job.get('if') != 'always()':
         fail('附录 B', f'{path.name} 的清理 job {job_name} 缺 if: always()')
+    if job_name == 'build' and not str(display_name).startswith('构建'):
+        fail('附录 B', f'{path.name} 构建 job 的 name 必须以「构建」开头')
 
     if job_name == 'build':
         summaries = [step for step in steps if isinstance(step, dict)
@@ -165,7 +169,7 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
             for label in ('结论：', '命令：', '摘录：'):
                 if summary.count(label) != 1:
                     fail('附录 B', f'{path.name} 失败摘要必须且只包含一行 {label}')
-            for required in ('$GITHUB_STEP_SUMMARY', 'tail -n 12'):
+            for required in ('$GITHUB_STEP_SUMMARY', 'tail -n 12', '- 结论：', '- 命令：`%s`', '- 摘录：', '```text'):
                 if required not in summary:
                     fail('附录 B', f'{path.name} 失败摘要缺少日志摘要契约：{required}')
             for step in steps:
@@ -282,13 +286,20 @@ def scripts() -> None:
 
 def docs() -> None:
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-    for section in README_SECTIONS:
-        if section not in readme:
-            fail('§8', f'README 缺章节 {section}')
-    headings = [line.strip() for line in readme.splitlines() if line.startswith('## ')]
-    extras = [heading for heading in headings if heading not in README_SECTIONS]
-    if extras:
-        fail('§8', f'README 只许四件事（是什么/从哪下/怎么装/怎么删），多出：{extras}')
+    lines = readme.splitlines()
+    headings = [line.strip() for line in lines if line.startswith('## ')]
+    if not lines or lines[:3] != ['# Gself', '', '## 是什么']:
+        fail('§8', 'README 首行必须是 # Gself，空一行后直接进入 ## 是什么')
+    if headings != list(README_SECTIONS):
+        fail('§8', f'README 二级标题及顺序必须恰为 {README_SECTIONS}，实际 {headings}')
+    if not lines or lines[-1] != '规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md':
+        fail('§8', 'README 末行必须逐字为统一规范指针')
+
+    forbidden_ranges = ((0x2300, 0x23FF), (0x2600, 0x27FF), (0x1F000, 0x1FAFF))
+    for path in (*WORKFLOWS, *(ROOT / 'tools').glob('*.py')):
+        content = path.read_text(encoding='utf-8')
+        if any(any(start <= ord(char) <= end for start, end in forbidden_ranges) for char in content):
+            fail('附录 B', f'{path.relative_to(ROOT)} 日志源码含 emoji 或禁用符号')
 
     # CHANGELOG 存历史，禁用词只检查面向用户的 README 与工作流。
     for path in (ROOT / 'README.md', *WORKFLOWS):
@@ -371,6 +382,9 @@ def version_contract() -> None:
         "GITHUB_RUN_NUMBER",
         "previous_apk(repo, rid)",
         "de_numbered_digest(apk)",
+        'def sha256sum(content: bytes)',
+        "subprocess.run(['sha256sum'], input=content, capture_output=True)",
+        'int(parts[-1]) == run_number',
     ):
         if required not in source:
             fail('§6', f'tools/version_source.py 号源契约缺失：{required}')

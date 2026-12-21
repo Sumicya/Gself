@@ -26,7 +26,7 @@ LSPosed Hook 模块，面向 Android 16+（API 36+）及已 Root 设备。针对
 
 打开最近一次成功运行，在页面底部的 Artifacts 下载 `Gself-<版本>.zip`，解压得到 APK。
 
-## 装
+## 怎么装
 
 前提：Android 16+、Root、LSPosed（libxposed API 101+）。
 
@@ -44,7 +44,7 @@ su -c "pm install -r /storage/emulated/0/Download/Gself-<版本>.apk"
 su -c "grep -ihE 'Gself|已安装：|Hook 组失败|FCM 首次放行|keep notification|Gboard|通行密钥' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
 
-## 删
+## 怎么删
 
 ```sh
 su -c "pm uninstall sumicya.gself"
@@ -52,4 +52,4 @@ su -c "pm uninstall sumicya.gself"
 
 停用或卸载后重启一次，使 system_server 中的 Hook 完全退出。
 
-维护规范：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)。
+规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md

@@ -222,14 +222,18 @@ jobs:
               command="$(cat "${logfile%.log}.command")"
             fi
             if [[ -s "$logfile" ]]; then
-              excerpt="$(tail -n 12 "$logfile" | tr '\n' ' ' | cut -c1-1200)"
+              excerpt="$(tail -n 12 "$logfile" | cut -c1-1200)"
             else
               excerpt="该 action 未提供 shell 日志；对应步骤的失败详情见本次 job 原始日志"
             fi
             {
-              printf '结论：%s\n' "$conclusion"
-              printf '命令：%s\n' "$command"
-              printf '摘录：%s\n' "$excerpt"
+              printf -- '- 结论：%s\n' "$conclusion"
+              printf -- '- 命令：`%s`\n' "$command"
+              printf '%s\n' '- 摘录：' '  ```text'
+              while IFS= read -r line; do
+                printf '  %s\n' "$line"
+              done <<< "$excerpt"
+              printf '  ```\n'
             } >> "$GITHUB_STEP_SUMMARY"
           }
           if [[ "$CHECKOUT_OUTCOME" == failure ]]; then
