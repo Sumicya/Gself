@@ -4,7 +4,7 @@
 - **四问**：顶尖实践还会补什么：可选组需要独立的 `已跳过` 语义；错误日志必须带异常类型与消息；通行密钥候选要在 GMS 字符串变化时按更宽松但仍唯一的集合回退；DEX 扫描器要按字符串值匹配并跨 dex／split 去重，避免重复候选把唯一断言顶掉；原始材料：用户 2026-12-22 22:07 的 `modules_*.log`、`HookRuntime.kt`、`OplusHooks.kt`、`Passkey.kt`、`Dex.kt`、`ModuleLog.kt`；方法：先复现日志语义，再补候选回退、去重、异常详情与入口日志，最后用 8.240 构建复核；外部判据：92 个单测、编译 0 告警、lint 0 error、APK／dex 体积。
 - **变更内容**：新增 `HookSkipped`，`HookRuntime.install` 捕获后记录 `已跳过：组名（原因）`，不再把 Hans 策略查询的跳过写成 `已安装`；`bootError` 把 `error.toString()` 写进日志正文，`XposedMain` 增加 `包入口：包名`，通行密钥增加候选集合、解析器类名／方法名、origin 构造器数量三类诊断；`Passkey.kt` 增加 `PASSKEY_ALT`（allowlist+cert）与 `PASSKEY_ERROR`（仅错误串）回退，顺序为 primary→alt→fallback→error，命中即停并保持唯一断言；`Dex.kt` 的候选结果按 `DexMethodRef` 去重，`const-string` 改为按字符串值匹配，兼容重复字符串表；`DexScannerTest` 增加重复 dex 去重、缺少 `apps` 串、仅错误串三条断言；`docs/probe.md` 增加 `包入口` 与 `已跳过` 记录说明，grep 模式同步加入 `已跳过：`。
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.8.240 -PversionCode=240 test assembleDebug` 通过（92 个单测全部通过，编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 22:30 +08:00：APK 82,952→83,868 B、dex 60,896→61,812 B、原生 0 B；主码 1,460→1,487 行；测试 89→92；测试文件 16 个；盲区 12 条。
-- **分支**：`main`，基线 `d5b9782`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.8.240`。
+- **分支**：`main`，基线 `d5b9782`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.8.240`（artifact `17556966307`）。
 - **回退**：上一版 `Gself-26.12.22.7.239`（artifact `17553601157`）。
 
 ## 补记：SQL 括号标识符、非致命捕获测试与测试告警（2026-12-22）
