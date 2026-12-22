@@ -13,39 +13,37 @@ private val CLIPBOARD_FLAGS = setOf(
     "enable_clipboard_query_refactoring",
 )
 
-internal object GboardHooks {
-    fun installQuery(runtime: HookRuntime) {
-        val provider = runtime.type(CLIPBOARD_PROVIDER)
-        val target = runtime.method(provider, "query") {
-            it.parameterTypes.contentEquals(
-                arrayOf(
-                    Uri::class.java, Array<String>::class.java, String::class.java,
-                    Array<String>::class.java, String::class.java,
-                ),
-            )
-        }
-        runtime.hook(target) { chain ->
-            val rewritten = rewriteClipboardQueryArgs(chain.args)
-            if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
-        }
+internal fun HookRuntime.installGboardQuery() {
+    val provider = type(CLIPBOARD_PROVIDER)
+    val target = method(provider, "query") {
+        it.parameterTypes.contentEquals(
+            arrayOf(
+                Uri::class.java, Array<String>::class.java, String::class.java,
+                Array<String>::class.java, String::class.java,
+            ),
+        )
     }
+    hook(target) { chain ->
+        val rewritten = rewriteClipboardQueryArgs(chain.args)
+        if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
+    }
+}
 
-    fun installConfig(runtime: HookRuntime) {
-        DexKitLibrary.load()
-        DexKitBridge.create(runtime.loader, true).use { bridge ->
-            val matches = bridge.findMethod(
-                FindMethod.create().matcher(
-                    MethodMatcher.create().usingStrings("Invalid flag: ").returnType(Any::class.java),
-                ),
-            )
-            check(matches.size == 1) { "Gboard readConfig 候选数为 ${matches.size}，拒绝猜测" }
-            val target = matches.single().getMethodInstance(runtime.loader)
-            val flagField = runtime.field(target.declaringClass, "a")
-            check(flagField.type == String::class.java) { "Gboard flag 字段类型变化：${flagField.type.name}" }
-            runtime.hook(target) { chain ->
-                val flag = chain.thisObject?.let { flagField.get(it) as? String }
-                if (flag != null && flag in CLIPBOARD_FLAGS) false else chain.proceed()
-            }
+internal fun HookRuntime.installGboardConfig() {
+    DexKitLibrary.load()
+    DexKitBridge.create(loader, true).use { bridge ->
+        val matches = bridge.findMethod(
+            FindMethod.create().matcher(
+                MethodMatcher.create().usingStrings("Invalid flag: ").returnType(Any::class.java),
+            ),
+        )
+        check(matches.size == 1) { "Gboard readConfig 候选数为 ${matches.size}，拒绝猜测" }
+        val target = matches.single().getMethodInstance(loader)
+        val flagField = field(target.declaringClass, "a")
+        check(flagField.type == String::class.java) { "Gboard flag 字段类型变化：${flagField.type.name}" }
+        hook(target) { chain ->
+            val flag = chain.thisObject?.let { flagField.get(it) as? String }
+            if (flag != null && flag in CLIPBOARD_FLAGS) false else chain.proceed()
         }
     }
 }

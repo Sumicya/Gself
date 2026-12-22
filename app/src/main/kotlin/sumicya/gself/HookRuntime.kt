@@ -49,6 +49,15 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
         throw NoSuchFieldException("${owner.name}#$name")
     }
 
+    fun value(instance: Any, name: String): Any? =
+        runCatching { field(instance.javaClass, name).get(instance) }.getOrNull()
+
+    fun intValue(instance: Any, name: String): Int? =
+        runCatching { field(instance.javaClass, name).getInt(instance) }.getOrNull()
+
+    fun parameterNames(target: Executable): Array<String?> =
+        target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
+
     fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle =
         api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept { chain -> body(chain) }
@@ -56,16 +65,35 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     fun hookAll(
         targets: Iterable<Executable>,
         body: (Executable, XposedInterface.Chain) -> Any?,
-    ): List<XposedInterface.HookHandle> {
-        val handles = ArrayList<XposedInterface.HookHandle>()
-        try {
-            targets.forEach { target -> handles += hook(target) { chain -> body(target, chain) } }
-            check(handles.isNotEmpty()) { "没有可安装的 Hook 目标" }
-            return handles
-        } catch (error: Throwable) {
-            handles.forEach { runCatching { it.unhook() } }
-            throw error
-        }
+    ) = transaction {
+        targets.forEach { target -> hook(target) { chain -> body(target, chain) } }
+        check(!isEmpty()) { "没有可安装的 Hook 目标" }
+    }
+}
+
+// 框架持有已安装的 Hook；句柄只用于安装失败时整组回滚，成功后即可丢弃。
+internal class HookBatch(private val runtime: HookRuntime) {
+    private val installed = ArrayList<XposedInterface.HookHandle>()
+
+    fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?) {
+        installed += runtime.hook(target, body)
+    }
+
+    fun isEmpty(): Boolean = installed.isEmpty()
+
+    fun rollback() {
+        installed.forEach { runCatching { it.unhook() } }
+        installed.clear()
+    }
+}
+
+internal inline fun <T> HookRuntime.transaction(block: HookBatch.() -> T): T {
+    val batch = HookBatch(this)
+    try {
+        return batch.block()
+    } catch (error: Throwable) {
+        batch.rollback()
+        throw error
     }
 }
 

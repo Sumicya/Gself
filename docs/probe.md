@@ -2,9 +2,12 @@
 
 所有命令都在手机上的 Root Shell / Termux 执行，不需要电脑或 ADB。读取 LSPosed 日志必须经 root；普通 Termux 用户直接 grep 会得到 Permission denied。
 
-## 1. 先确认安装版本
+## 1. 安装并确认版本
+
+把解压后的 APK 放到 `/storage/emulated/0/Download`，在 Root Shell 执行（文件名按实际版本替换）：
 
 ```sh
+su -c "pm install -r /storage/emulated/0/Download/Gself-<版本>.apk"
 su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ```
 

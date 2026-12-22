@@ -40,12 +40,12 @@
   ],
   "open_questions": [
     {
-      "path": "app/src/main/kotlin/sumicya/gself/Oplus.kt",
+      "path": "app/src/main/kotlin/sumicya/gself/OplusHooks.kt",
       "why": "ColorOS 17 各 OTA 的私有方法签名尚未逐版采集",
       "limit": "CI 只能验证编译和纯函数；必须在目标设备检查 modules_*.log 并实测推送、防火墙与代理行为"
     },
     {
-      "path": "app/src/main/kotlin/sumicya/gself/Gms.kt",
+      "path": "app/src/main/kotlin/sumicya/gself/Passkey.kt",
       "why": "Google Play 服务动态 DEX 会随版本变化",
       "limit": "DexKit 唯一候选断言能阻止误 Hook，但不能替代目标设备上的通行密钥流程验证"
     },
@@ -55,7 +55,7 @@
       "limit": "DexKit 与固定 query 签名不匹配时会安全跳过，需用实际剪贴板历史验证数量和保留时间"
     },
     {
-      "path": "app/src/main/kotlin/sumicya/gself/PushWake.kt",
+      "path": "app/src/main/kotlin/sumicya/gself/Broadcast.kt",
       "why": "Android 17 的 BroadcastController / AMS 调用链与 ProcessRecord UID 仍需在 ColorOS 17 目标设备复验；此前设备日志属于旧版 AMS 多重 Hook",
       "limit": "AOSP Android 16 源码确认 BroadcastController.broadcastIntentLocked 的 callerApp 与 Intent 参数位置；CI 只能验证纯判据和构建，真实 GMS FCM 与 ColorOS 解冻必须真机验收"
     }

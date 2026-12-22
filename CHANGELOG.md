@@ -1,3 +1,22 @@
+## 重构：按职责拆分主码，统一反射读取与安装回滚（2026-12-22）
+
+- **触发需求**：主码 10 个文件、1,048 行里职责混杂：`Oplus.kt` 306 行同时放运行时 UID/开关缓存、反射解冻与六组 ColorOS Hook 安装；反射取值和失败回滚在 `PasskeyHook`、`PushWake.kt` 各写一份；`Gms.kt`、`PushWake.kt` 的文件名与内容不符；各安装入口有的收 `HookRuntime` 参数、有的是扩展函数。要求只重写代码结构，不改变 Hook 判定、日志文本、安装顺序、失败隔离与回滚语义。
+- **四问**：顶尖实践还会补什么：把安装失败回滚收敛为单一事务、把反射读取收敛为单一入口、让文件职责与名称一致；原始材料：`Sumicya/selfs/GLOBAL.md`@3ad5b85010998da66feea6cd4f25cae8793a37d8（19,258 B，2026-12-22 13:50 +08:00 读取全文）与基线 `Sumicya/Gself`@120e3e01e329a76d71016f840b49d06a47f2d0ae；方法：先按职责列出旧文件与调用点，再用共享读取/回滚入口消除重复，最后用同一源码基线 worktree 与改后工作树各构建一次对比；外部判据：仓库门禁命令、64 个单测、APK 结构与体积检查、热路径分配计数、中文字符串字面量集合一致。
+- **变更内容**：`Hook.kt` 改为 `HookRuntime.kt`，新增 `value`/`intValue`/`parameterNames` 共享读取入口，并用 `HookBatch` 与 `transaction` 收敛整组安装失败回滚，`hookAll` 复用同一回滚且不再返回无人使用的句柄；`Oplus.kt` 拆为 `OplusRuntime.kt`（上下文、UID 与电池开关缓存、解冻调用）和 `OplusHooks.kt`（六组安装与纯选择器），`proxyWakeLock`、`unfreezeMethod` 等状态收进 `OplusRuntime`，安装器改走 `registerWakeLock`/`registerUnfreezeMethod`；`PushWake.kt` 改为 `Broadcast.kt`，把广播入口探测、AMS 回退、目标安装拆成私有扩展，`trustedFcmArguments` 改用共享反射读取；`Gms.kt` 改为 `Passkey.kt`，DexKit 载入与候选优先级移到 `DexKit.kt`；`GboardHooks` 对象改为 `installGboardQuery`/`installGboardConfig` 扩展，`NotifKeep` 改用 `parameterNames`，所有安装入口统一为 `HookRuntime` 扩展；`tools/blindspots.json` 跟随改名更新路径；README 按 §8 压到 30 行以内，功能表与设计说明移出，安装命令与细节留在 `docs/probe.md`（95→98 行）。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、号源 11 项）；`./gradlew -PversionName=26.12.22.1.999 -PversionCode=999 test assembleDebug` 通过（64 个单测、0 失败）；`python3 tools/apkcheck.py app/build/outputs/apk/debug/app-debug.apk` 通过。读数采样 2026-12-22 13:44–13:50 +08:00，基线 `120e3e01e329a76d71016f840b49d06a47f2d0ae`：主码 1,048→1,074 行（`wc -l app/src/main/kotlin/sumicya/gself/*.kt`；改前按 `git show 120e3e0:app/src/main/kotlin/sumicya/gself/<旧文件>.kt | wc -l` 逐份相加）；README 55→29 行（`wc -l README.md`）；APK 501,280→501,280 B、dex 85,384→85,284 B、原生 381,024→381,024 B（`python3 tools/apkcheck.py`，基线在 `120e3e0` worktree 用同一版本参数构建）；热路径 320,000 次纯判据分配 224→224 B、阳性对照 2,264,568 B（`./gradlew :app:testDebugUnitTest --tests '*HotPathTest*' --rerun-tasks`）；中文字符串字面量 43→43 个且多重集合相同（下段命令输出两个空 Counter）。这些数字证明：结构重写没有增加包体或热路径分配，日志与错误文本未变。
+- **复算字符串**：
+  ```sh
+  python3 - <<'PY'
+  import re, glob, subprocess, collections as c
+  f=lambda t:[s for s in re.findall(r'"((?:[^"\\]|\\.)*)"',t) if re.search('[\u4e00-\u9fff]',s)]
+  o=''.join(subprocess.check_output(['git','show','120e3e0:'+p]).decode() for p in subprocess.check_output(['git','ls-tree','-r','--name-only','120e3e0','app/src/main/kotlin']).decode().split())
+  n=''.join(open(p).read() for p in glob.glob('app/src/main/kotlin/sumicya/gself/*.kt'))
+  print(c.Counter(f(o))-c.Counter(f(n)), c.Counter(f(n))-c.Counter(f(o)))
+  PY
+  ```
+- **规模**：只动 Kotlin 结构、README 与盲区路径，不改 Hook 判定、号源算法与工作流。行数（`wc -l`）：`Hook.kt` 94→`HookRuntime.kt` 122、`Gms.kt` 84→`Passkey.kt` 68 + `DexKit.kt` 15、`PushWake.kt` 183→`Broadcast.kt` 172、`Oplus.kt` 306→`OplusRuntime.kt` 156 + `OplusHooks.kt` 164、`Gboard.kt` 158→156、`NotifKeep.kt` 54→52；主码合计 1,048→1,074（+26，换来拆文件后的单一职责与统一回滚，热路径分配与 dex 均未上升）；`README.md` 55→29、`docs/probe.md` 95→98（补回安装命令）。本轮只改源码与文档，未推送、未触发 CI，因此不出新版本号。
+- **分支**：本轮在 `main` 上直接修改，未创建分支、未推送；恢复点为基线提交 `120e3e01e329a76d71016f840b49d06a47f2d0ae`。
+
 ## 对齐 2026-12-21 规范：号源说明改引 §6、撤附录 A 齐读门禁、合并用户区间常量（2026-12-21）
 
 - **触发需求**：`Sumicya/selfs/GLOBAL.md` 生效提交 `9f58b1cc643bd60db09539e1b4f18e3e59b681ca`（`wc -c` 19,099 B，采样 2026-12-21 21:20 +0800）把当日号算法写进 §6、删掉 §7 的六仓授权。本仓四处口径仍停在旧版本：`tools/version_source.py` 开篇按不存在的 §13 说「第四段由去版本号后的内容决定」；`tools/cleanup.py` 判据四注释说总序号与 run_number 不再相等，并把裁决指向已删除的 `tools/version.py`；`tools/check.py` 的 `read_proof()` 要求每个变更条目齐读附录 A 十份上游，与 §2「按需读取，不要求每轮齐读」和 §8「禁止过程表」冲突；`Push.kt` 与 `Oplus.kt` 各自定义一份 100000。

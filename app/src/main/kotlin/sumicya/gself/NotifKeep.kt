@@ -15,10 +15,8 @@ internal fun HookRuntime.installNotificationHook() {
     val targets = candidates.filter { it.parameterCount == maxParameters }
     check(targets.size == 1) { "cancelAllNotificationsInt 存在同长度重载，拒绝猜测" }
     val target = targets.single()
-    val reasonIndex = notificationReasonIndex(
-        target.parameterTypes,
-        target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray(),
-    ) ?: error("cancelAllNotificationsInt 缺少 reason 参数")
+    val reasonIndex = notificationReasonIndex(target.parameterTypes, parameterNames(target))
+        ?: error("cancelAllNotificationsInt 缺少 reason 参数")
     val packageIndex = notificationPackageIndex(target.parameterTypes)
         ?: error("cancelAllNotificationsInt 缺少 package 参数")
 
