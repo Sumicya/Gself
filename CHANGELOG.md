@@ -4,7 +4,7 @@
 - **四问**：顶尖实践还会补什么：只看输入 SQL 无法判断改写是否生效，必须记录改写后的 `sortOrder` 与 `Cursor.count`；配置 Hook 一直把 `enable_clipboard_query_refactoring` 强制为 `false`，会干扰对照，应先记录旗标实际值并放行；原始材料：用户 2026-12-22 23:21 的 Gboard 日志、`Gboard.kt`、`ClipboardQuery.kt`；方法：增加改写后与结果计数日志，把配置 Hook 改为只观察不修改，再用 10.242 构建复核；外部判据：93 个单测、编译 0 告警、lint 0 error、APK／dex 体积。
 - **变更内容**：`Gboard.kt` 增加 `Gboard rewrite[N]` 与 `Gboard cursor[N]：count=` 日志，首次各 8 条；`installGboardConfig` 不再把 `enable_clipboard_entity_extraction`／`enable_clipboard_query_refactoring` 强制为 `false`，改为调用原方法后记录实际返回值；`docs/probe.md` 增加 `rewrite`、`cursor`、`config` 三类日志说明，并解释 `count=5` 与 `count=10` 的分支。
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.10.242 -PversionCode=242 test assembleDebug` 通过（93 个单测全部通过，编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 23:40 +08:00：APK 86,464→87,080 B、dex 64,408→65,024 B、原生 0 B；主码 1,601→1,617 行；测试 93；测试文件 16 个；盲区 12 条。
-- **分支**：`main`，基线 `1d3b855`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.10.242`。
+- **分支**：`main`，基线 `1d3b855`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.10.242`（artifact `17562890819`）。
 - **回退**：上一版 `Gself-26.12.22.9.241`（artifact `17561080299`）。
 - **待真机复核**：若 `cursor count` 为 10 而界面仍 5 条，下一轮改 UI／配置层；若 `cursor count` 为 5，下一轮查 Gboard 存储裁剪。
 
