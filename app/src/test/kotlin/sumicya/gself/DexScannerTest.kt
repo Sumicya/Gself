@@ -63,9 +63,55 @@ class DexScannerTest {
     }
 
     @Test
+    fun deduplicatesTheSameDexAcrossSplitEntries() {
+        val zip = Files.createTempFile("gself-dex-dup", ".apk").toFile()
+        try {
+            ZipOutputStream(zip.outputStream()).use { out ->
+                for (name in listOf("classes.dex", "classes2.dex")) {
+                    out.putNextEntry(ZipEntry(name))
+                    out.write(dex)
+                    out.closeEntry()
+                }
+            }
+            val matches = findMethods(
+                listOf(zip.absolutePath),
+                setOf("privilegedAllowlist", "apps", "cert_fingerprint_sha256"),
+            ) {
+                it.returnType == "Ljava/lang/String;" &&
+                    it.parameterTypes == listOf("Ljava/lang/String;")
+            }
+            assertEquals(1, matches.size)
+        } finally {
+            zip.delete()
+        }
+    }
+
+    @Test
+    fun findsPasskeyResolverWithoutTheAppsString() {
+        val matches = findMethodsInDex(
+            dex,
+            setOf("privilegedAllowlist", "cert_fingerprint_sha256"),
+        ) {
+            it.returnType == "Ljava/lang/String;" && it.parameterTypes == listOf("Ljava/lang/String;")
+        }
+        assertEquals(1, matches.size)
+    }
+
+    @Test
+    fun findsPasskeyResolverByErrorStringAlone() {
+        val matches = findMethodsInDex(
+            dex,
+            setOf("privilegedAllowlist must be formatted properly"),
+        ) {
+            it.returnType == "Ljava/lang/String;" && it.parameterTypes == listOf("Ljava/lang/String;")
+        }
+        assertEquals(1, matches.size)
+    }
+
+    @Test
     fun resolvesMethodByDescriptor() {
         val method = resolveMethod(
-            SampleTarget::class.java.classLoader,
+            SampleTarget::class.java.classLoader!!,
             DexMethodRef(
                 "sumicya.gself.SampleTarget",
                 "resolve",

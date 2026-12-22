@@ -8,8 +8,10 @@ private val assertedOrigins = WeakIdentityMap<Any, String>()
 @Volatile private var passkeyInstalled = false
 
 private val PASSKEY_PRIMARY = setOf("privilegedAllowlist", "apps", "cert_fingerprint_sha256")
+private val PASSKEY_ALT = setOf("privilegedAllowlist", "cert_fingerprint_sha256")
 private val PASSKEY_FALLBACK =
     setOf("privilegedAllowlist", "privilegedAllowlist must be formatted properly")
+private val PASSKEY_ERROR = setOf("privilegedAllowlist must be formatted properly")
 private val PASSKEY_SIGNATURE: (DexMethodRef) -> Boolean = {
     it.returnType == "Ljava/lang/String;" && it.parameterTypes == listOf("Ljava/lang/String;")
 }
@@ -27,6 +29,7 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
         if (index > 0) constructor.apply { isAccessible = true } to index else null
     }
     check(constructors.isNotEmpty()) { "来源解析器类中可识别的 origin 构造器为空" }
+    bootLog(api, "通行密钥 origin 构造器：${constructors.size} 个")
 
     transaction {
         hook(resolver) { chain ->
@@ -48,12 +51,33 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
 
 private fun HookRuntime.locatePasskeyResolver(apkPaths: List<String>): Method {
     val primary = findMethods(apkPaths, PASSKEY_PRIMARY, PASSKEY_SIGNATURE)
-    val fallback = if (primary.isEmpty()) {
+    val alt = if (primary.isEmpty()) {
+        findMethods(apkPaths, PASSKEY_ALT, PASSKEY_SIGNATURE)
+    } else {
+        emptyList()
+    }
+    val first = preferPrimaryDexCandidates(primary, alt)
+    val fallback = if (first.isEmpty()) {
         findMethods(apkPaths, PASSKEY_FALLBACK, PASSKEY_SIGNATURE)
     } else {
         emptyList()
     }
-    val matches = preferPrimaryDexCandidates(primary, fallback)
-    check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}，拒绝猜测" }
-    return resolveMethod(loader, matches.single())
+    val errorOnly = if (first.isEmpty() && fallback.isEmpty()) {
+        findMethods(apkPaths, PASSKEY_ERROR, PASSKEY_SIGNATURE)
+    } else {
+        emptyList()
+    }
+    val matches = preferPrimaryDexCandidates(first, preferPrimaryDexCandidates(fallback, errorOnly))
+    val label = when {
+        primary.isNotEmpty() -> "primary"
+        alt.isNotEmpty() -> "alt"
+        fallback.isNotEmpty() -> "fallback"
+        errorOnly.isNotEmpty() -> "error"
+        else -> "none"
+    }
+    bootLog(api, "通行密钥 DEX 候选：$label=${matches.size}，APK=${apkPaths.size}")
+    check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}（$label），拒绝猜测" }
+    val resolver = resolveMethod(loader, matches.single())
+    bootLog(api, "通行密钥解析器：${resolver.declaringClass.name}#${resolver.name}")
+    return resolver
 }

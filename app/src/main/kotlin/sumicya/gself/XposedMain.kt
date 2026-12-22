@@ -16,6 +16,7 @@ class XposedMain : XposedModule() {
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         if (param.packageName != GMS && param.packageName != GBOARD) return
+        bootLog(this, "包入口：${param.packageName}")
         val runtime = HookRuntime(this, param.defaultClassLoader)
         val info = param.applicationInfo
         val apkPaths = buildList {

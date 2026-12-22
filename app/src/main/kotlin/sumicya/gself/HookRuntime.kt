@@ -10,6 +10,8 @@ private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Fiel
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
 }
 
+internal class HookSkipped(val reason: String) : RuntimeException(reason)
+
 internal inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> = try {
     Result.success(block())
 } catch (error: Throwable) {
@@ -22,6 +24,9 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
         block()
         bootLog(api, "已安装：$name")
         true
+    } catch (skip: HookSkipped) {
+        bootLog(api, "已跳过：$name（${skip.reason}）")
+        false
     } catch (error: Throwable) {
         if (error is VirtualMachineError || error is ThreadDeath) throw error
         bootError(api, name, error)

@@ -79,13 +79,11 @@ internal fun HookRuntime.installHansGmsStrategyOverride() {
     val strategy = try {
         type(STARTUP_STRATEGY)
     } catch (_: ClassNotFoundException) {
-        bootLog(api, "Hans GMS 策略查询：当前 ROM 无策略类，跳过可选分支")
-        return
+        throw HookSkipped("当前 ROM 无策略类")
     }
     val checks = selectGoogleRestrictionChecks(strategy.declaredMethods)
     if (checks.isEmpty()) {
-        bootLog(api, "Hans GMS 策略查询：当前 ROM 无 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
-        return
+        throw HookSkipped("当前 ROM 无 isGoogleRestricInfoOn(int)")
     }
     hookAll(checks) { _, _ -> false }
 }

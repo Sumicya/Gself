@@ -39,7 +39,7 @@ internal fun findMethods(
             if (error is VirtualMachineError || error is ThreadDeath) throw error
         }
     }
-    return result
+    return result.distinct()
 }
 
 internal fun findMethodsInDex(
@@ -65,10 +65,6 @@ internal fun findMethodsInDex(
     val classDefsOff = dex.u4(0x64)
 
     val strings = Array(stringIdsSize) { index -> dex.readString(dex.u4(stringIdsOff + index * 4)) }
-    val requiredIndices = requiredStrings.mapNotNull { target ->
-        strings.indexOf(target).takeIf { it >= 0 }
-    }.toSet()
-    if (requiredIndices.size != requiredStrings.size) return emptyList()
 
     val types = Array(typeIdsSize) { index -> strings[dex.u4(typeIdsOff + index * 4)] }
     val protos = arrayOfNulls<DexProto>(protoIdsSize)
@@ -117,7 +113,7 @@ internal fun findMethodsInDex(
             if (codeOff.value != 0) {
                 collectMethod(
                     dex, methodIndex, codeOff.value,
-                    types, protos, methodIds, requiredIndices, accept, result,
+                    strings, types, protos, methodIds, requiredStrings, accept, result,
                 )
             }
         }
@@ -132,7 +128,7 @@ internal fun findMethodsInDex(
             if (codeOff.value != 0) {
                 collectMethod(
                     dex, methodIndex, codeOff.value,
-                    types, protos, methodIds, requiredIndices, accept, result,
+                    strings, types, protos, methodIds, requiredStrings, accept, result,
                 )
             }
         }
@@ -144,10 +140,11 @@ private fun collectMethod(
     dex: ByteArray,
     methodIndex: Int,
     codeOff: Int,
+    strings: Array<String>,
     types: Array<String>,
     protos: Array<DexProto?>,
     methodIds: Array<DexMethodId>,
-    requiredIndices: Set<Int>,
+    requiredStrings: Set<String>,
     accept: (DexMethodRef) -> Boolean,
     result: MutableList<DexMethodRef>,
 ) {
@@ -156,7 +153,8 @@ private fun collectMethod(
     val className = types.getOrNull(method.classIdx)?.let(::descriptorToClassName) ?: return
     val ref = DexMethodRef(className, method.name, proto.returnType, proto.parameters)
     if (!accept(ref)) return
-    if (!dex.constStringIndices(codeOff).containsAll(requiredIndices)) return
+    val usedStrings = dex.constStringIndices(codeOff).mapNotNullTo(HashSet()) { strings.getOrNull(it) }
+    if (!usedStrings.containsAll(requiredStrings)) return
     result += ref
 }
 
