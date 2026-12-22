@@ -114,4 +114,48 @@ class GboardTest {
         val sql = "kind = ? AND timestamp >= ? AND title = ?"
         assertEquals(1, sqlPlaceholderCount(sql, sql.indexOf("timestamp >= ?")))
     }
+
+    @Test
+    fun stripsAnyLimitClauseCaseInsensitively() {
+        assertEquals("timestamp DESC", stripLimitClause("timestamp DESC LIMIT 20"))
+        assertEquals("timestamp DESC", stripLimitClause("timestamp DESC limit 5 offset 10"))
+        assertEquals("timestamp DESC", stripLimitClause("timestamp DESC LiMiT ?"))
+    }
+
+    @Test
+    fun keepsSortOrderWithoutLimit() {
+        assertEquals("timestamp ASC", stripLimitClause("timestamp ASC"))
+        assertEquals("title, timestamp DESC", stripLimitClause("title, timestamp DESC"))
+    }
+
+    @Test
+    fun doesNotStripLimitInsideQuotedText() {
+        assertEquals("timestamp DESC, 'limit 5'", stripLimitClause("timestamp DESC, 'limit 5'"))
+    }
+
+    @Test
+    fun relaxesGreaterThanAndBetweenTimestampBounds() {
+        assertArrayEquals(
+            arrayOf(Long.MIN_VALUE.toString()),
+            relaxTimestampLowerBound("timestamp > ?", arrayOf("123")),
+        )
+        assertArrayEquals(
+            arrayOf(Long.MIN_VALUE.toString(), "456"),
+            relaxTimestampLowerBound("timestamp BETWEEN ? AND ?", arrayOf("123", "456")),
+        )
+    }
+
+    @Test
+    fun ignoresTimestampTextInsideQuotesWhenRelaxing() {
+        assertNull(relaxTimestampLowerBound("title = 'timestamp >= ?'", arrayOf("x")))
+        assertNull(relaxTimestampLowerBound("title = 'x' /* timestamp >= ? */", arrayOf("x")))
+    }
+
+    @Test
+    fun rewritesUppercaseLimitAndGreaterThanBound() {
+        val original = listOf<Any?>(null, null, "timestamp > ?", arrayOf("123"), "timestamp DESC LIMIT 50")
+        val forwarded = rewriteClipboardQueryArgs(original)!!
+        assertArrayEquals(arrayOf(Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
+        assertEquals("timestamp DESC", forwarded[4])
+    }
 }

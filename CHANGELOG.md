@@ -1,3 +1,12 @@
+## 功能：Gboard 剪贴板去掉任意 LIMIT 与时间下限（2026-12-22）
+
+- **触发需求**：真机反馈剪贴板仍受复制条数与时间窗限制。旧实现只识别字面量 `timestamp >= ?` 和 `timestamp DESC limit 5`；大小写、空格、`LIMIT 20`、`OFFSET`、`timestamp > ?`、`BETWEEN` 都会漏掉，Gboard 换查询后限制仍在。
+- **四问**：顶尖实践还会补什么：按 SQL 子句而不是整串字面量判断，引号与注释内的文本不参与；原始材料：`Sumicya/selfs/GLOBAL.md`@3ad5b85010998da66feea6cd4f25cae8793a37d8（19,258 B，2026-12-22 18:34 +08:00 复核）、基线 `355b020bf1caa637a8164efe5d7cac53d9918c7f`、`GboardTest.kt` 现有 14 个边界用例；方法：把扫描器独立成 `Sql.kt`，在可执行 SQL 上解析 `LIMIT` 与 `timestamp` 比较符，再补 6 个反例测试；外部判据：70 个单测、APK 体积、热路径分配、中文字符串集合。
+- **变更内容**：`ClipboardQuery.kt` 重写为子句级判据。`stripLimitClause` 在引号/注释之外按大小写不敏感找到 `LIMIT` 并截断整段（含 `OFFSET`），不再依赖数字 `5`；`relaxTimestampLowerBound` 解析 `timestamp` 后的 `>=`、`>`、`BETWEEN`，只把对应 `?` 参数替换为 SQLite 最小整数 `-9223372036854775808`，其他参数原样保留；新增 `Sql.kt` 承载引号/注释状态机、`sqlCodeMask`、占位符计数与大小写不敏感 token 查找；`Gboard.kt` 仍只负责安装。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 11 条）；`./gradlew -PversionName=26.12.22.3.235 -PversionCode=235 test assembleDebug` 通过（70 个单测、0 失败）；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 18:34 +08:00：主码 1,075→1,118 行（`wc -l app/src/main/kotlin/sumicya/gself/*.kt`）；APK 501,280→501,280 B、dex 85,296→86,320 B、原生 381,024→381,024 B（`python3 tools/apkcheck.py`）；热路径 320,000 次判据分配 224→224 B、阳性对照 2,264,568 B（`./gradlew :app:testDebugUnitTest --tests '*HotPathTest*' --rerun-tasks`）；中文字符串字面量 43→43 个且集合相同。dex 增加的 1,024 B 换来任意 `LIMIT`/时间比较符解析，APK 总量与热路径未变。
+- **规模**：`ClipboardQuery.kt` 102→58 + `Sql.kt` 87；主码 1,075→1,118，文件 15→16；测试 64→70（新增 6 个反例，未改旧断言）。
+- **分支**：`main`，基线 `355b020bf1caa637a8164efe5d7cac53d9918c7f`；本轮提交并推送到 `origin/main`。
+
 ## 重构：分离策略与副作用，合并 SQL 扫描器（2026-12-22）
 
 - **触发需求**：上一轮把文件按运行时/Hook 拆分后，仍有三个文件把纯判据和安装副作用混在一起：`Gboard.kt` 同时放剪贴板 Hook 与 SQL 改写，且 `sqlTokenIndexOutsideQuotes`、`sqlPlaceholderCount` 各写一份引号/注释状态机；`Broadcast.kt` 同时放广播安装、去重状态与 FCM 信任判定；`OplusHooks.kt` 同时放六组安装与四个纯选择器。要求继续拆分，不改任何 Hook 判定与日志。
