@@ -2,7 +2,6 @@ package sumicya.gself
 
 import android.content.Intent
 import android.os.WorkSource
-import java.lang.reflect.Method
 
 private const val STARTUP = "com.android.server.am.OplusAppStartupManager"
 private const val STARTUP_STRATEGY = "$STARTUP\$OplusStartupStrategy"
@@ -10,7 +9,6 @@ private const val PROXY_WAKE_LOCK = "com.android.server.power.OplusProxyWakeLock
 private const val PROXY_BROADCAST = "com.android.server.am.OplusProxyBroadcast"
 private const val HANS = "com.android.server.hans.scene.OplusBgSceneManager"
 private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManagementService"
-private const val FIREWALL_REJECT = 2
 
 private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
@@ -37,21 +35,6 @@ private fun HookRuntime.installOplusWakeLock() {
         chain.thisObject?.let { OplusRuntime.registerWakeLock(it) }
         null
     }
-}
-
-internal fun selectUnfreezeMethod(methods: Array<Method>, workSourceType: Class<*>): Method? {
-    val intType = Int::class.javaPrimitiveType!!
-    val four = methods.filter {
-        it.name == "unfreezeIfNeed" &&
-            it.parameterTypes.contentEquals(arrayOf(intType, workSourceType, String::class.java, String::class.java))
-    }
-    if (four.size == 1) return four.single()
-    if (four.size > 1) return null
-    val three = methods.filter {
-        it.name == "unfreezeIfNeed" &&
-            it.parameterTypes.contentEquals(arrayOf(intType, workSourceType, String::class.java))
-    }
-    return three.singleOrNull()
 }
 
 private fun HookRuntime.installOplusStartupGate() {
@@ -116,13 +99,6 @@ private fun HookRuntime.installHansGmsStrategyOverride() {
     hookAll(checks) { _, _ -> false }
 }
 
-internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> =
-    methods.filter {
-        it.name == "isGoogleRestricInfoOn" &&
-            it.returnType == Boolean::class.javaPrimitiveType &&
-            it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
-    }
-
 private fun HookRuntime.installGoogleFirewall() {
     val owner = type(NETWORK_SERVICE)
     val intType = Int::class.javaPrimitiveType!!
@@ -151,14 +127,3 @@ private fun HookRuntime.installGoogleFirewall() {
         }
     }
 }
-
-internal fun firewallRejectLogAllowed(gate: LogGate): Boolean = gate.hit() > 0
-
-internal fun shouldDropGoogleFirewallReject(
-    uid: Int,
-    rule: Int,
-    googleAppIds: Set<Int>,
-    batterySwitchesUnavailable: Boolean,
-): Boolean =
-    batterySwitchesUnavailable && rule == FIREWALL_REJECT && uid >= 0 &&
-        uid % ANDROID_USER_RANGE in googleAppIds

@@ -1,3 +1,22 @@
+## 重构：分离策略与副作用，合并 SQL 扫描器（2026-12-22）
+
+- **触发需求**：上一轮把文件按运行时/Hook 拆分后，仍有三个文件把纯判据和安装副作用混在一起：`Gboard.kt` 同时放剪贴板 Hook 与 SQL 改写，且 `sqlTokenIndexOutsideQuotes`、`sqlPlaceholderCount` 各写一份引号/注释状态机；`Broadcast.kt` 同时放广播安装、去重状态与 FCM 信任判定；`OplusHooks.kt` 同时放六组安装与四个纯选择器。要求继续拆分，不改任何 Hook 判定与日志。
+- **四问**：顶尖实践还会补什么：让纯判据可以脱离 Xposed 单独测试、让安装文件只负责挂载；原始材料：`Sumicya/selfs/GLOBAL.md`@3ad5b85010998da66feea6cd4f25cae8793a37d8（19,258 B，2026-12-22 18:15 +08:00 复核）与上一轮提交 `afb777617a95c7548f4cfbb83a264a745bdb8c5b`；方法：按「策略 / 运行时 / 安装」三层重新分文件，SQL 扫描器合并为一个状态机，再用同一版本参数构建对比；外部判据：仓库门禁、64 个单测、APK 体积、热路径分配、中文字符串集合。
+- **变更内容**：新增 `ClipboardQuery.kt`（`rewriteClipboardQueryArgs` 与共享 `scanSql`），`Gboard.kt` 只留两个安装器；新增 `BroadcastPolicy.kt`（去重、入口计数、`trustedFcmArguments`），`Broadcast.kt` 只留探测、回退与挂载；新增 `OplusPolicy.kt`（`selectUnfreezeMethod`、`selectGoogleRestrictionChecks`、防火墙判据），`OplusHooks.kt` 只留六组安装。`PROCESS_RECORD` 与 `FIREWALL_REJECT` 改为同包 `internal`，避免两份常量。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 11 条）；`./gradlew -PversionName=26.12.22.2.234 -PversionCode=234 test assembleDebug` 通过（64 个单测、0 失败）；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 18:15 +08:00：主码 1,074→1,075 行（`wc -l app/src/main/kotlin/sumicya/gself/*.kt`）；APK 501,280→501,280 B、dex 85,284→85,296 B、原生 381,024→381,024 B（`python3 tools/apkcheck.py`）；热路径 320,000 次判据分配 224→224 B、阳性对照 2,264,568 B（`./gradlew :app:testDebugUnitTest --tests '*HotPathTest*' --rerun-tasks`）；中文字符串字面量 43→43 个且集合相同。dex 增加的 12 B 来自三个新文件的类头，热路径与 APK 总量未变。
+- **复算字符串**（修正上一轮正则：字符字面量 `'"'` 会被旧正则当成字符串开头，故排除换行）：
+  ```sh
+  python3 - <<'PY'
+  import re, glob, subprocess, collections as c
+  f=lambda t:[s for s in re.findall(r'"((?:[^"\\\n]|\\.)*)"',t) if re.search('[\u4e00-\u9fff]',s)]
+  o=''.join(subprocess.check_output(['git','show','120e3e0:'+p]).decode() for p in subprocess.check_output(['git','ls-tree','-r','--name-only','120e3e0','app/src/main/kotlin']).decode().split())
+  n=''.join(open(p).read() for p in glob.glob('app/src/main/kotlin/sumicya/gself/*.kt'))
+  print(c.Counter(f(o))-c.Counter(f(n)), c.Counter(f(n))-c.Counter(f(o)))
+  PY
+  ```
+- **规模**：`Gboard.kt` 156→48 + `ClipboardQuery.kt` 102、`Broadcast.kt` 172→123 + `BroadcastPolicy.kt` 53、`OplusHooks.kt` 164→129 + `OplusPolicy.kt` 38；主码 1,074→1,075，文件 12→15。上一轮 `afb7776` 已推送，CI 产物 `Gself-26.12.22.1.233`（253,030 B）可直接安装；本轮提交后再次推送，触发新的构建。
+- **分支**：`main`，基线 `afb777617a95c7548f4cfbb83a264a745bdb8c5b`；本轮提交并推送到 `origin/main`。
+
 ## 重构：按职责拆分主码，统一反射读取与安装回滚（2026-12-22）
 
 - **触发需求**：主码 10 个文件、1,048 行里职责混杂：`Oplus.kt` 306 行同时放运行时 UID/开关缓存、反射解冻与六组 ColorOS Hook 安装；反射取值和失败回滚在 `PasskeyHook`、`PushWake.kt` 各写一份；`Gms.kt`、`PushWake.kt` 的文件名与内容不符；各安装入口有的收 `HookRuntime` 参数、有的是扩展函数。要求只重写代码结构，不改变 Hook 判定、日志文本、安装顺序、失败隔离与回滚语义。

@@ -5,7 +5,6 @@ import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 
-private const val CLIPBOARD_TIME_FLOOR = Long.MIN_VALUE
 private const val CLIPBOARD_PROVIDER =
     "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider"
 private val CLIPBOARD_FLAGS = setOf(
@@ -46,111 +45,4 @@ internal fun HookRuntime.installGboardConfig() {
             if (flag != null && flag in CLIPBOARD_FLAGS) false else chain.proceed()
         }
     }
-}
-
-internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
-    if (args.size < 5) return null
-    val forwarded = args.toTypedArray()
-    var changed = false
-
-    val selection = args[2] as? String ?: ""
-    val selectionArgs = args[3] as? Array<String>
-    val marker = sqlTokenIndexOutsideQuotes(selection, "timestamp >= ?")
-    if (marker >= 0 && selectionArgs != null) {
-        val placeholderIndex = sqlPlaceholderCount(selection, marker)
-        if (placeholderIndex in selectionArgs.indices) {
-            forwarded[3] = selectionArgs.copyOf().also {
-                it[placeholderIndex] = CLIPBOARD_TIME_FLOOR.toString()
-            }
-            changed = true
-        }
-    }
-
-    if (args[4] == "timestamp DESC limit 5") {
-        forwarded[4] = "timestamp DESC"
-        changed = true
-    }
-
-    return if (changed) forwarded else null
-}
-
-// SQL literals and comments may contain predicate text; only match executable SQL outside them.
-internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String): Int {
-    if (token.isEmpty()) return -1
-    var quote: Char? = null
-    var lineComment = false
-    var blockComment = false
-    var index = 0
-    while (index < sql.length) {
-        val char = sql[index]
-        val next = sql.getOrNull(index + 1)
-        if (lineComment) {
-            if (char == '\n') lineComment = false
-            index++
-        } else if (blockComment) {
-            if (char == '*' && next == '/') {
-                blockComment = false
-                index += 2
-            } else index++
-        } else if (quote != null) {
-            if (char == quote) {
-                if (next == quote) index += 2
-                else { quote = null; index++ }
-            } else index++
-        } else if (char == '-' && next == '-') {
-            lineComment = true
-            index += 2
-        } else if (char == '/' && next == '*') {
-            blockComment = true
-            index += 2
-        } else if (char == '\'' || char == '"' || char == '`') {
-            quote = char
-            index++
-        } else {
-            val previous = sql.getOrNull(index - 1)
-            val startsInsideIdentifier = previous?.let {
-                it.isLetterOrDigit() || it == '_' || it == '$'
-            } == true
-            if (!startsInsideIdentifier && sql.regionMatches(index, token, 0, token.length)) return index
-            index++
-        }
-    }
-    return -1
-}
-
-internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
-    var count = 0
-    var quote: Char? = null
-    var lineComment = false
-    var blockComment = false
-    var i = 0
-    while (i < endExclusive && i < sql.length) {
-        val char = sql[i]
-        val next = sql.getOrNull(i + 1)
-        if (lineComment) {
-            if (char == '\n') lineComment = false
-        } else if (blockComment) {
-            if (char == '*' && next == '/') {
-                blockComment = false
-                i++
-            }
-        } else if (quote != null) {
-            if (char == quote) {
-                if (next == quote && i + 1 < endExclusive) i++ else quote = null
-            }
-        } else if (char == '-' && next == '-') {
-            lineComment = true
-            i++
-        } else if (char == '/' && next == '*') {
-            blockComment = true
-            i++
-        } else {
-            when (char) {
-                '\'', '"', '`' -> quote = char
-                '?' -> count++
-            }
-        }
-        i++
-    }
-    return count
 }

@@ -8,8 +8,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AMS = "com.android.server.am.ActivityManagerService"
 private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastController"
-private const val PROCESS_RECORD = "com.android.server.am.ProcessRecord"
-private const val BROADCAST_RECORD = "com.android.server.am.BroadcastRecord"
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
 private data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
@@ -122,51 +120,4 @@ private fun HookRuntime.findBroadcastTargets(
         result[target] = BroadcastTarget(intentIndex, processIndex)
     }
     return result
-}
-
-internal fun <T : Any> claimActiveIntent(active: MutableMap<T, Boolean>, intent: T): Boolean =
-    synchronized(active) {
-        if (active.containsKey(intent)) false else {
-            active[intent] = true
-            true
-        }
-    }
-
-internal fun <T : Any> releaseActiveIntent(active: MutableMap<T, Boolean>, intent: T) {
-    synchronized(active) { active.remove(intent) }
-}
-
-internal fun requireBroadcastHookCount(count: Int): Int {
-    check(count > 0) { "AMS/BroadcastController 没有可识别的广播入口" }
-    return count
-}
-
-internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolean {
-    var intent: Intent? = null
-    var broadcastRecord: Any? = null
-    for (arg in args) {
-        if (arg is Intent) intent = arg
-        if (arg != null && arg.javaClass.name == BROADCAST_RECORD) broadcastRecord = arg
-    }
-    if (intent == null && broadcastRecord != null) {
-        intent = runtime.value(broadcastRecord, "intent") as? Intent
-    }
-    val action = intent?.action
-    if (!Push.isPush(action)) return false
-    val target = Push.targetOf(intent) ?: return false
-
-    var uid: Int? = null
-    for (arg in args) {
-        if (arg == null) continue
-        if (arg.javaClass.name == PROCESS_RECORD) {
-            uid = runtime.intValue(arg, "uid")
-        }
-        if (arg === broadcastRecord) {
-            runtime.value(arg, "callerApp")?.let { caller ->
-                uid = runtime.intValue(caller, "uid")
-            }
-            if (uid == null) uid = runtime.intValue(arg, "callingUid")
-        }
-    }
-    return Push.isTrustedFcm(uid ?: -1, OplusRuntime.gmsAppId(), action, target)
 }
