@@ -22,6 +22,7 @@ internal fun tokenizeSql(sql: String): List<SqlToken> {
                 if (index < sql.length) index += 2
             }
             char == '\'' || char == '"' || char == '`' -> index = skipQuoted(sql, index, char)
+            char == '[' -> index = skipBracketIdentifier(sql, index)
             char.isIdentifierChar() -> {
                 val start = index
                 while (index < sql.length && sql[index].isIdentifierChar()) index++
@@ -58,6 +59,15 @@ private fun skipQuoted(sql: String, start: Int, quote: Char): Int {
             if (sql.getOrNull(index + 1) == quote) index += 2
             else return index + 1
         } else index++
+    }
+    return sql.length
+}
+
+private fun skipBracketIdentifier(sql: String, start: Int): Int {
+    var index = start + 1
+    while (index < sql.length) {
+        if (sql[index] == ']') return index + 1
+        index++
     }
     return sql.length
 }

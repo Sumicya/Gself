@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
+@Suppress("UNCHECKED_CAST")
 class GboardTest {
     @Test
     fun rewritesQueryWithoutMutatingOriginalArguments() {
@@ -21,6 +22,16 @@ class GboardTest {
         assertArrayEquals(arrayOf("query", Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
         assertArrayEquals(arrayOf("query", "123"), originalSelectionArgs)
         assertEquals("timestamp DESC limit 5", original[4])
+    }
+
+    @Test
+    fun ignoresTimestampInsideBracketIdentifier() {
+        assertNull(relaxTimestampLowerBound("[timestamp] >= ?", arrayOf("123")))
+    }
+
+    @Test
+    fun doesNotStripLimitInsideBracketIdentifier() {
+        assertEquals("timestamp DESC [LIMIT]", stripLimitClause("timestamp DESC [LIMIT]"))
     }
 
     @Test

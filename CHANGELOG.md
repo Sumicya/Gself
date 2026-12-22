@@ -1,3 +1,12 @@
+## 补记：SQL 括号标识符、非致命捕获测试与测试告警（2026-12-22）
+
+- **触发需求**：自查继续向下，补 SQLite 括号标识符边界、非致命捕获的直接测试，并清掉测试源码里的 6 条 `UNCHECKED_CAST` 编译告警。
+- **四问**：顶尖实践还会补什么：Gboard 的 selection 可能用 `[identifier]` 引用列名，`[timestamp]` 与 `[LIMIT]` 不应被当成真实列名或关键字；`runCatchingNonFatal` 需要一条普通异常断言，防止以后误改成吞掉一切；Google 应用 ID 集合应排除缺失包的负 UID；原始材料：`Sql.kt`、`GboardTest`、`HookRuntimeTest`、`PackageFacts.kt`、`./gradlew :app:compileDebugKotlin --warning-mode all`；方法：先补失败断言，再改 tokenizer 与集合过滤，最后用 6.239 构建复核；外部判据：89 个单测、测试编译 0 告警、lint 0 error、APK／dex 体积。
+- **变更内容**：`Sql.kt` 增加 `[identifier]` 跳过逻辑，`tokenizeSql` 不再把括号内的 `timestamp` 或 `LIMIT` 暴露给下游；`PackageFacts.googleAppIds` 对 `packageUid` 结果加 `takeIf { it >= 0 }`，缺失包不再贡献 `-1`；`HookRuntimeTest` 增加 `runCatchingNonFatal` 普通异常返回 `Result.failure` 的断言；`GboardTest` 增加括号标识符两条断言，并在类上 `@Suppress("UNCHECKED_CAST")` 清掉测试源码的 6 条编译告警。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.6.239 -PversionCode=239 test assembleDebug` 通过（89 个单测全部通过，测试编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 20:10 +08:00：APK 82,868→82,952 B、dex 60,812→60,896 B、原生 0 B；主码 1,450→1,460 行；测试 86→89；测试文件 16 个；盲区 12 条。
+- **分支**：`main`，基线 `c2fc872`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.6.239`。
+- **回退**：上一版 `Gself-26.12.22.6.238`（artifact `17553556159`）。
+
 ## 自查：编译告警、DEX 扫描器边界、文档与 APK 预算（2026-12-22）
 
 - **触发需求**：用户要求主动自查，不等逐项指出。检查范围：Kotlin 编译告警、Android lint、DEX 扫描器边界、Hook 计划顺序、APK 元数据与体积预算、README／probe／盲区／模块注释的措辞与时效。

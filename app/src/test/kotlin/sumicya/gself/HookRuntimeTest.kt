@@ -3,6 +3,7 @@ package sumicya.gself
 import android.content.Intent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class HookRuntimeTest {
@@ -16,6 +17,11 @@ class HookRuntimeTest {
     fun prefersNamedIntentWhenThereAreMultipleIntentParameters() {
         val types = arrayOf(Intent::class.java, String::class.java, Intent::class.java)
         assertEquals(2, intentParameterIndex(types, arrayOf("original", null, "intent")))
+    }
+
+    @Test
+    fun runCatchingNonFatalKeepsOrdinaryFailures() {
+        assertTrue(runCatchingNonFatal<Int> { error("boom") }.isFailure)
     }
 
     @Test

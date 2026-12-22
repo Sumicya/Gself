@@ -50,7 +50,7 @@ internal object PackageFacts {
     fun googleAppIds(): Set<Int> {
         googleAppIdsCache.get()?.let { return it }
         val resolved = googlePackages.mapNotNull { packageName ->
-            packageUid(packageName)?.rem(ANDROID_USER_RANGE)
+            packageUid(packageName)?.takeIf { it >= 0 }?.rem(ANDROID_USER_RANGE)
         }.toSet()
         if (resolved.isNotEmpty()) googleAppIdsCache.compareAndSet(null, resolved)
         return googleAppIdsCache.get() ?: resolved
