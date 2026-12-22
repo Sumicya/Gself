@@ -6,6 +6,7 @@
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.8.240 -PversionCode=240 test assembleDebug` 通过（92 个单测全部通过，编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 22:30 +08:00：APK 82,952→83,868 B、dex 60,896→61,812 B、原生 0 B；主码 1,460→1,487 行；测试 89→92；测试文件 16 个；盲区 12 条。
 - **分支**：`main`，基线 `d5b9782`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.8.240`（artifact `17556966307`）。
 - **回退**：上一版 `Gself-26.12.22.7.239`（artifact `17553601157`）。
+- **真机复核（8.240）**：system_server 八组中 Hans 策略查询显示 `已跳过`；GMS 通行密钥 `error=1` 命中唯一解析器 `odh#a`，origin 构造器 1 个，Hook 安装成功；FCM 首次放行记录出现；Gboard 待打开键盘后复核。
 
 ## 补记：SQL 括号标识符、非致命捕获测试与测试告警（2026-12-22）
 
