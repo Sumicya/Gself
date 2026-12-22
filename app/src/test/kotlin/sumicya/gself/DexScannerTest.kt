@@ -35,6 +35,13 @@ class DexScannerTest {
     }
 
     @Test
+    fun findsMethodsByNameWithoutStringFilter() {
+        val matches = findMethodsInDex(dex, emptySet()) { it.methodName == "readConfig" }
+        assertEquals(1, matches.size)
+        assertEquals("readConfig", matches.single().methodName)
+    }
+
+    @Test
     fun returnsEmptyWhenRequiredStringMissing() {
         assertTrue(findMethodsInDex(dex, setOf("not-present")).isEmpty())
     }

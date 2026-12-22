@@ -94,6 +94,14 @@ Gboard config：旗标 -> 实际值
 
 `cursor` 的 `count` 为 5 表示查询结果只有 5 条；`count` 为 10 而界面仍显示 5 条，表示上限在 UI 或配置层。
 
+11.243 起抓 UI 适配器：
+
+```sh
+su -c "grep -ihE 'Gboard UI' /data/adb/lspd/log/modules_*.log | tail -40"
+```
+
+`Gboard UI[类名#方法名]：count=5` 表示适配器只拿到 5 条；`count=8` 而界面仍 5 条，表示面板布局或可见行数限制。
+
 ## 5. 验证 Google 通行密钥
 
 先确认第 2 节中的 GMS 安装记录，再使用 Google 密码管理器发起一次真实通行密钥流程。测试浏览器应是原允许列表之外的来源；否则成功结果无法区分是否由 Hook 解限。

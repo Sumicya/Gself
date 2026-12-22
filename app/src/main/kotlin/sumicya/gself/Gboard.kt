@@ -4,6 +4,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val CLIPBOARD_PROVIDER =
@@ -21,6 +22,7 @@ private val CLIPBOARD_FLAGS = setOf(
 private val gboardQueryLog = AtomicInteger()
 private val gboardRewriteLog = AtomicInteger()
 private val gboardCursorLog = AtomicInteger()
+private val gboardUiLog = AtomicInteger()
 private val gboardConfigLog = AtomicInteger()
 
 internal fun HookRuntime.installGboardQuery() {
@@ -112,6 +114,38 @@ private fun HookRuntime.logGboardRewrite(source: String, args: Array<Any?>) {
 private fun HookRuntime.logGboardCursor(source: String, cursor: Cursor) {
     if (gboardCursorLog.incrementAndGet() > 8) return
     bootLog(api, "Gboard cursor[$source]：count=${cursor.count}")
+}
+
+internal fun HookRuntime.installGboardUiProbe(apkPaths: List<String>) {
+    val candidates = findMethodsByName(apkPaths, setOf("getItemCount", "getCount"))
+        .filter { it.parameterTypes.isEmpty() && it.returnType == "I" }
+    val preferred = candidates.filter {
+        it.className.contains("clipboard", ignoreCase = true) ||
+            it.className.contains("adapter", ignoreCase = true)
+    }
+    val selected = (if (preferred.isNotEmpty()) preferred else candidates).take(40)
+    var installed = 0
+    for (ref in selected) {
+        runCatchingNonFatal {
+            val target = resolveMethod(loader, ref)
+            if (!Modifier.isAbstract(target.modifiers)) {
+                hook(target) { chain ->
+                    val count = chain.proceed()
+                    if (count is Int) {
+                        if (gboardUiLog.incrementAndGet() <= 40) {
+                            bootLog(api, "Gboard UI[${ref.className}#${ref.methodName}]：count=$count")
+                        }
+                    }
+                    count
+                }
+                installed++
+            }
+        }.onFailure {
+            bootLog(api, "Gboard UI 跳过：${ref.className}#${ref.methodName}")
+        }
+    }
+    check(installed > 0) { "Gboard UI 候选 ${candidates.size} 个，可安装 0 个" }
+    bootLog(api, "Gboard UI 探针：${installed}/${candidates.size} 个")
 }
 
 internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {

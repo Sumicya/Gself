@@ -42,13 +42,17 @@ internal fun findMethods(
     return result.distinct()
 }
 
+internal fun findMethodsByName(
+    apkPaths: List<String>,
+    names: Set<String>,
+): List<DexMethodRef> = findMethods(apkPaths, emptySet()) { it.methodName in names }
+
 internal fun findMethodsInDex(
     dex: ByteArray,
     requiredStrings: Set<String>,
     accept: (DexMethodRef) -> Boolean = { true },
 ): List<DexMethodRef> {
     if (dex.size < 112 || !dex.hasDexMagic()) return emptyList()
-    if (requiredStrings.isEmpty()) return emptyList()
     if (requiredStrings.any { !dex.containsAscii(it) }) return emptyList()
 
     // DEX header offsets: string_ids(0x38), type_ids(0x40), proto_ids(0x48),
@@ -153,8 +157,10 @@ private fun collectMethod(
     val className = types.getOrNull(method.classIdx)?.let(::descriptorToClassName) ?: return
     val ref = DexMethodRef(className, method.name, proto.returnType, proto.parameters)
     if (!accept(ref)) return
-    val usedStrings = dex.constStringIndices(codeOff).mapNotNullTo(HashSet()) { strings.getOrNull(it) }
-    if (!usedStrings.containsAll(requiredStrings)) return
+    if (requiredStrings.isNotEmpty()) {
+        val usedStrings = dex.constStringIndices(codeOff).mapNotNullTo(HashSet()) { strings.getOrNull(it) }
+        if (!usedStrings.containsAll(requiredStrings)) return
+    }
     result += ref
 }
 

@@ -1,3 +1,13 @@
+## 诊断：Gboard 剪贴板 UI 适配器计数探针（2026-12-22）
+
+- **触发需求**：10.242 真机日志已显示 `Gboard cursor[5]：count=8`，查询返回 8 条，但 Gboard 剪贴板面板仍只显示 5 条；此前只给查询与配置探针，缺 UI 层探针，导致多轮猜测。
+- **四问**：顶尖实践还会补什么：在 UI 适配器入口记录 `getItemCount`／`getCount` 的类名、方法名和返回值，直接判断是适配器截成 5，还是布局只显示 5 行；原始材料：用户 2026-12-22 23:42 的 `Gboard cursor count=8` 日志、`Gboard.kt`、`Dex.kt`、`HookPlan.kt`；方法：增加按方法名扫描 DEX 的能力，挂载 Gboard 内零参数、返回 `int` 的计数方法，记录首次 40 条；外部判据：94 个单测、编译 0 告警、lint 0 error、APK／dex 体积。
+- **变更内容**：`Dex.kt` 新增 `findMethodsByName`，并允许 `findMethodsInDex` 在空字符串集下按方法名扫描；`Gboard.kt` 新增 `installGboardUiProbe`，优先匹配类名含 `clipboard`／`adapter` 的 `getItemCount`／`getCount`，最多挂载 40 个，日志格式为 `Gboard UI[类名#方法名]：count=N`；`HookPlan` 增加 `Gboard 剪贴板 UI` 组；`DexScannerTest` 增加按方法名扫描断言；`HookPlanTest` 更新 Gboard 组数量与顺序。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.11.243 -PversionCode=243 test assembleDebug` 通过（94 个单测全部通过，编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 23:55 +08:00：APK 87,080→88,868 B、dex 65,024→66,808 B、原生 0 B；主码 1,617→1,658 行；测试 93→94；测试文件 16 个；盲区 12 条。
+- **分支**：`main`，基线 `6cf02c2`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.11.243`。
+- **回退**：上一版 `Gself-26.12.22.10.242`（artifact `17562890819`）。
+- **待真机复核**：若 `Gboard UI[...]：count=5`，改对应适配器；若 `count=8`，改面板布局／可见行数。
+
 ## 诊断：Gboard 查询结果计数与配置旗标实测（2026-12-22）
 
 - **触发需求**：9.241 真机日志显示 Gboard 只走 5 参 `query`，`sortOrder` 已经是 `timestamp DESC limit 100`，说明查询入口已命中；但界面仍只显示 5 条。需要区分是查询结果只有 5 条，还是 UI／配置层截断。

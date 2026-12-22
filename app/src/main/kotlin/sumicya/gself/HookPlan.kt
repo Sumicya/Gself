@@ -19,6 +19,7 @@ internal object HookPlan {
         GBOARD -> listOf(
             HookGroup("Gboard 剪贴板查询") { installGboardQuery() },
             HookGroup("Gboard 剪贴板配置") { installGboardConfig(apkPaths) },
+            HookGroup("Gboard 剪贴板 UI") { installGboardUiProbe(apkPaths) },
         )
         else -> emptyList()
     }
