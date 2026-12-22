@@ -1,87 +1,92 @@
 package sumicya.gself
 
-internal fun sqlCodeMask(sql: String): BooleanArray {
-    val mask = BooleanArray(sql.length)
-    scanSql(sql) { index, _ ->
-        mask[index] = true
-        true
-    }
-    return mask
-}
+internal enum class SqlTokenKind { WORD, OPERATOR, PLACEHOLDER, NUMBER, PUNCTUATION }
 
-// SQL literals and comments may contain predicate text; only executable SQL is visited.
-private inline fun scanSql(sql: String, endExclusive: Int = sql.length, onCode: (Int, Char) -> Boolean) {
-    var quote: Char? = null
-    var lineComment = false
-    var blockComment = false
+internal data class SqlToken(val kind: SqlTokenKind, val start: Int, val end: Int, val text: String)
+
+internal fun tokenizeSql(sql: String): List<SqlToken> {
+    val tokens = ArrayList<SqlToken>()
     var index = 0
-    while (index < endExclusive && index < sql.length) {
+    while (index < sql.length) {
         val char = sql[index]
         val next = sql.getOrNull(index + 1)
         when {
-            lineComment -> {
-                if (char == '\n') lineComment = false
-                index++
-            }
-            blockComment -> {
-                if (char == '*' && next == '/') {
-                    blockComment = false
-                    index += 2
-                } else index++
-            }
-            quote != null -> {
-                if (char == quote) {
-                    if (next == quote && index + 1 < endExclusive) index += 2
-                    else { quote = null; index++ }
-                } else index++
-            }
+            char.isWhitespace() -> index++
             char == '-' && next == '-' -> {
-                lineComment = true
                 index += 2
+                while (index < sql.length && sql[index] != '\n') index++
             }
             char == '/' && next == '*' -> {
-                blockComment = true
                 index += 2
+                while (index < sql.length && !(sql[index] == '*' && sql.getOrNull(index + 1) == '/')) index++
+                if (index < sql.length) index += 2
             }
-            char == '\'' || char == '"' || char == '`' -> {
-                quote = char
+            char == '\'' || char == '"' || char == '`' -> index = skipQuoted(sql, index, char)
+            char.isIdentifierChar() -> {
+                val start = index
+                while (index < sql.length && sql[index].isIdentifierChar()) index++
+                tokens += SqlToken(SqlTokenKind.WORD, start, index, sql.substring(start, index))
+            }
+            char.isDigit() -> {
+                val start = index
+                while (index < sql.length && (sql[index].isDigit() || sql[index] == '.')) index++
+                tokens += SqlToken(SqlTokenKind.NUMBER, start, index, sql.substring(start, index))
+            }
+            char == '?' -> {
+                tokens += SqlToken(SqlTokenKind.PLACEHOLDER, index, index + 1, "?")
                 index++
+            }
+            char == '>' || char == '<' || char == '=' || char == '!' -> {
+                val start = index
+                index++
+                if (sql.getOrNull(index) == '=') index++
+                tokens += SqlToken(SqlTokenKind.OPERATOR, start, index, sql.substring(start, index))
             }
             else -> {
-                if (!onCode(index, char)) return
+                tokens += SqlToken(SqlTokenKind.PUNCTUATION, index, index + 1, char.toString())
                 index++
             }
         }
     }
+    return tokens
 }
 
-internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String, ignoreCase: Boolean = false): Int {
-    if (token.isEmpty()) return -1
-    var found = -1
-    scanSql(sql) { index, _ ->
-        val previous = sql.getOrNull(index - 1)
-        val next = sql.getOrNull(index + token.length)
-        val boundedBefore = previous == null || !previous.isIdentifierChar()
-        val boundedAfter = next == null || !next.isIdentifierChar()
-        if (boundedBefore && boundedAfter &&
-            sql.regionMatches(index, token, 0, token.length, ignoreCase)
-        ) {
-            found = index
-            false
-        } else {
-            true
-        }
+private fun skipQuoted(sql: String, start: Int, quote: Char): Int {
+    var index = start + 1
+    while (index < sql.length) {
+        if (sql[index] == quote) {
+            if (sql.getOrNull(index + 1) == quote) index += 2
+            else return index + 1
+        } else index++
     }
-    return found
+    return sql.length
 }
 
 private fun Char.isIdentifierChar(): Boolean = isLetterOrDigit() || this == '_' || this == '$'
 
-internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int {
-    var count = 0
-    scanSql(sql, endExclusive) { _, char ->
-        if (char == '?') count++
-        true
+internal fun sqlTokenIndexOutsideQuotes(sql: String, token: String, ignoreCase: Boolean = false): Int {
+    if (token.isEmpty()) return -1
+    val phrase = tokenizeSql(token)
+    if (phrase.isEmpty()) return -1
+    val tokens = tokenizeSql(sql)
+    outer@ for (index in 0..tokens.size - phrase.size) {
+        for (offset in phrase.indices) {
+            val actual = tokens[index + offset]
+            val expected = phrase[offset]
+            if (actual.kind != expected.kind || !actual.text.equals(expected.text, ignoreCase)) {
+                continue@outer
+            }
+        }
+        val start = tokens[index].start
+        val end = tokens[index + phrase.size - 1].end
+        val previous = sql.getOrNull(start - 1)
+        val next = sql.getOrNull(end)
+        if ((previous == null || !previous.isIdentifierChar()) &&
+            (next == null || !next.isIdentifierChar())
+        ) return start
     }
-    return count
+    return -1
 }
+
+internal fun sqlPlaceholderCount(sql: String, endExclusive: Int): Int =
+    tokenizeSql(sql).count { it.kind == SqlTokenKind.PLACEHOLDER && it.start < endExclusive }

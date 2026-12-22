@@ -60,9 +60,3 @@ private fun HookRuntime.locatePasskeyResolver(apkPath: String): Method =
         check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}，拒绝猜测" }
         matches.single().getMethodInstance(loader).apply { isAccessible = true }
     }
-
-internal fun originArgIndex(parameterTypes: Array<out Class<*>>): Int {
-    if (parameterTypes.firstOrNull() != String::class.java) return -1
-    val candidates = parameterTypes.indices.filter { it > 0 && parameterTypes[it] == String::class.java }
-    return candidates.singleOrNull() ?: -1
-}

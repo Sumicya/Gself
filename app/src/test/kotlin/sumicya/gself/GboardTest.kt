@@ -158,4 +158,11 @@ class GboardTest {
         assertArrayEquals(arrayOf(Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
         assertEquals("timestamp DESC", forwarded[4])
     }
+
+    @Test
+    fun tokenizerSkipsQuotedAndCommentedText() {
+        val tokens = tokenizeSql("a = '?' /* ? */ AND b = ?")
+        assertEquals(1, tokens.count { it.kind == SqlTokenKind.PLACEHOLDER })
+        assertEquals(listOf("a", "AND", "b"), tokens.filter { it.kind == SqlTokenKind.WORD }.map { it.text })
+    }
 }

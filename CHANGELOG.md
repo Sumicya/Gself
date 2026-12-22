@@ -1,3 +1,12 @@
+## 重写：Hook 计划、包事实与广播决策全量重排（2026-12-22）
+
+- **触发需求**：用户要求重写全部 Hook，允许改变判定语义，失败时自行回退旧包。上一版仍有五处职责混合：`XposedMain` 直接列安装顺序、`OplusRuntime` 同时管包缓存与解冻、`Broadcast` 同时算信任与改 Intent、`NotifKeep`/`Passkey` 把纯判据放在安装器里、`Sql` 用字符状态机而不是词法单元。
+- **四问**：顶尖实践还会补什么：安装顺序变成可检查的数据、包查询与解冻分离、广播先决策再改 Intent、纯判据可脱离 Xposed 测试、SQL 先词法再子句；原始材料：`Sumicya/selfs/GLOBAL.md`@3ad5b85010998da66feea6cd4f25cae8793a37d8（19,258 B，2026-12-22 18:44 +08:00 复核）、基线 `583c0e69bb2794d5c003625832f39b84e8a3a8ac`；方法：先列全部安装点与调用点，再按「计划 / 日志 / 包事实 / 决策 / 安装」分层重排，最后用同一版本参数构建对比；外部判据：仓库门禁、78 个单测、APK 体积、热路径分配、中文字符串集合。
+- **变更内容**：新增 `HookPlan.kt`，用 `HookGroup` 声明 system_server 8 组与包级 2 组，`XposedMain` 只调 `installAll`，安装顺序与原实现一致；新增 `ModuleLog.kt`，把 `bootLog`/`bootError`/`eventLog` 从 `HookRuntime` 移出；新增 `PackageFacts.kt`，集中系统 Context、UID/Google appId/电池开关缓存与失效，新增 `CachedInt`，`OplusRuntime` 只留 wake lock 与 unfreeze；`BroadcastPolicy.kt` 新增 `BroadcastDecision`（`Ignore`/`AllowFcm`/`ClearGoogleRestriction`）与 `decideBroadcast`，`Broadcast.kt` 只做入口探测、决策应用、去重与日志；新增 `NotifPolicy.kt` 与 `PasskeyPolicy.kt`，纯判据从安装器移出，新增 `shouldKeepNotification`；`Sql.kt` 从字符状态机改为词法单元（`WORD`/`OPERATOR`/`PLACEHOLDER`/`NUMBER`/`PUNCTUATION`），引号与注释在词法阶段跳过，`ClipboardQuery.kt` 用 token 位置计算占位符序号。本轮以结构重写为主，判定语义保持不变；剪贴板的通用 `LIMIT` 与时间下限解析改由词法单元实现。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 11 条）；`./gradlew -PversionName=26.12.22.4.236 -PversionCode=236 test assembleDebug` 通过（78 个单测、0 失败）；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 18:44 +08:00：主码 1,118→1,187 行（`wc -l app/src/main/kotlin/sumicya/gself/*.kt`）；APK 501,280→501,280 B、dex 86,320→88,736 B、原生 381,024→381,024 B（`python3 tools/apkcheck.py`）；热路径 320,000 次判据分配 224→224 B、阳性对照 2,264,568 B（`./gradlew :app:testDebugUnitTest --tests '*HotPathTest*' --rerun-tasks`）；中文字符串字面量 43→43 个且集合相同。dex 增加的 2,416 B 来自计划表、决策类型与词法单元，APK 总量与热路径未变。
+- **规模**：主码 1,118→1,187，文件 16→21；测试 70→78（新增 `BroadcastDecisionTest`、`HookPlanTest`，并在 `GboardTest`、`NotifKeepTest` 各补 1 个用例，旧断言未改）。
+- **分支**：`main`，基线 `583c0e69bb2794d5c003625832f39b84e8a3a8ac`；本轮提交并推送到 `origin/main`。
+
 ## 功能：Gboard 剪贴板去掉任意 LIMIT 与时间下限（2026-12-22）
 
 - **触发需求**：真机反馈剪贴板仍受复制条数与时间窗限制。旧实现只识别字面量 `timestamp >= ?` 和 `timestamp DESC limit 5`；大小写、空格、`LIMIT 20`、`OFFSET`、`timestamp > ?`、`BETWEEN` 都会漏掉，Gboard 换查询后限制仍在。

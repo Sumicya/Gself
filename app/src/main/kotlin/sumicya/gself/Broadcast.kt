@@ -10,8 +10,6 @@ private const val AMS = "com.android.server.am.ActivityManagerService"
 private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastController"
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
-private data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
-
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakHashMap<Intent, Boolean>()
@@ -61,41 +59,51 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
         val target = targets[executable as Method]!!
         val intent = chain.args.getOrNull(target.intentIndex) as? Intent
         val action = intent?.action
-        val isPushAction = Push.isPush(action)
-        val isRestrictionAction = action == GOOGLE_RESTRICT_CHANGE_ACTION
-        if (intent == null || (!isPushAction && !isRestrictionAction)) {
-            chain.proceed()
+        val isPush = Push.isPush(action)
+        val isRestriction = action == GOOGLE_RESTRICT_CHANGE_ACTION
+        val decision = if (intent == null || (!isPush && !isRestriction)) {
+            BroadcastDecision.Ignore
         } else {
             val callerUid = if (target.processIndex != null) {
-                val caller = chain.args.getOrNull(target.processIndex)
-                caller?.let { intValue(it, "uid") }
+                chain.args.getOrNull(target.processIndex)?.let { intValue(it, "uid") }
             } else {
                 Binder.getCallingUid()
             }
-            val intentTarget = if (isPushAction) Push.targetOf(intent) else null
-            val trustedFcm = isPushAction && Push.isTrustedFcm(
-                callerUid ?: -1, OplusRuntime.gmsAppId(), action, intentTarget,
+            decideBroadcast(
+                action = action,
+                intentTarget = if (isPush) Push.targetOf(intent) else null,
+                callerUid = callerUid ?: -1,
+                gmsAppId = if (isPush) PackageFacts.gmsAppId() else -1,
+                batteryUid = if (isRestriction) PackageFacts.batteryUid() else -1,
+                restrictEnabled = isRestriction && intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
             )
-            val trustedBattery = isRestrictionAction && Push.shouldClearGoogleRestriction(
-                callerUid ?: -1, OplusRuntime.batteryUid(), action,
-                intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
-            )
-            val first = (trustedFcm || trustedBattery) && claimActiveIntent(activeIntents, intent)
+        }
+
+        if (decision == BroadcastDecision.Ignore) {
+            chain.proceed()
+        } else {
+            val first = claimActiveIntent(activeIntents, intent!!)
             try {
                 if (first) {
-                    if (trustedFcm) {
-                        val packageName = intentTarget!!
-                        if (Push.needsFlag(action, intent.flags)) {
-                            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    when (decision) {
+                        is BroadcastDecision.AllowFcm -> {
+                            val packageName = decision.packageName
+                            if (Push.needsFlag(decision.action, intent.flags)) {
+                                intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                            }
+                            OplusRuntime.unfreeze(packageName)
+                            if (firstWakeLogged.compareAndSet(false, true)) {
+                                bootLog(api, "FCM 首次放行：$packageName（$action）")
+                            }
+                            if (wakeGate.hit() > 0) {
+                                eventLog("FCM wake：$packageName（$action）")
+                            }
                         }
-                        OplusRuntime.unfreeze(packageName)
-                        if (firstWakeLogged.compareAndSet(false, true)) {
-                            bootLog(api, "FCM 首次放行：$packageName（$action）")
+                        BroadcastDecision.ClearGoogleRestriction -> {
+                            intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
+                            eventLog("ColorOS Google 限制广播已清除")
                         }
-                        if (wakeGate.hit() > 0) eventLog("FCM wake：$packageName（$action）")
-                    } else {
-                        intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
-                        eventLog("ColorOS Google 限制广播已清除")
+                        BroadcastDecision.Ignore -> Unit
                     }
                 }
                 chain.proceed()

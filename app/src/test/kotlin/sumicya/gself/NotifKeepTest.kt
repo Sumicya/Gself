@@ -1,6 +1,8 @@
 package sumicya.gself
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
@@ -42,5 +44,11 @@ class NotifKeepTest {
         val types = arrayOf<Class<*>>(intType, intType, String::class.java, String::class.java, intType)
         assertEquals(2, notificationPackageIndex(types))
         assertNull(notificationPackageIndex(arrayOf(intType, intType)))
+    }
+
+    @Test
+    fun keepsOnlyPackageChangedReason() {
+        assertTrue(shouldKeepNotification(android.service.notification.NotificationListenerService.REASON_PACKAGE_CHANGED))
+        assertFalse(shouldKeepNotification(android.service.notification.NotificationListenerService.REASON_CLICK))
     }
 }

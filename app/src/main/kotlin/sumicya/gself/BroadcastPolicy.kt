@@ -5,6 +5,31 @@ import android.content.Intent
 internal const val PROCESS_RECORD = "com.android.server.am.ProcessRecord"
 private const val BROADCAST_RECORD = "com.android.server.am.BroadcastRecord"
 
+internal data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
+
+internal sealed interface BroadcastDecision {
+    data object Ignore : BroadcastDecision
+    data class AllowFcm(val packageName: String, val action: String?) : BroadcastDecision
+    data object ClearGoogleRestriction : BroadcastDecision
+}
+
+internal fun decideBroadcast(
+    action: String?,
+    intentTarget: String?,
+    callerUid: Int,
+    gmsAppId: Int,
+    batteryUid: Int,
+    restrictEnabled: Boolean,
+): BroadcastDecision {
+    if (Push.isPush(action) && Push.isTrustedFcm(callerUid, gmsAppId, action, intentTarget)) {
+        return BroadcastDecision.AllowFcm(intentTarget!!, action)
+    }
+    if (Push.shouldClearGoogleRestriction(callerUid, batteryUid, action, restrictEnabled)) {
+        return BroadcastDecision.ClearGoogleRestriction
+    }
+    return BroadcastDecision.Ignore
+}
+
 internal fun <T : Any> claimActiveIntent(active: MutableMap<T, Boolean>, intent: T): Boolean =
     synchronized(active) {
         if (active.containsKey(intent)) false else {
@@ -49,5 +74,15 @@ internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolea
             if (uid == null) uid = runtime.intValue(arg, "callingUid")
         }
     }
-    return Push.isTrustedFcm(uid ?: -1, OplusRuntime.gmsAppId(), action, target)
+    return Push.isTrustedFcm(uid ?: -1, PackageFacts.gmsAppId(), action, target)
+}
+
+internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
+    val candidates = types.indices.filter { types[it].name == "android.content.Intent" }
+    val named = candidates.filter { names.getOrNull(it) == "intent" }
+    return when {
+        named.size == 1 -> named.single()
+        candidates.size == 1 -> candidates.single()
+        else -> null
+    }
 }

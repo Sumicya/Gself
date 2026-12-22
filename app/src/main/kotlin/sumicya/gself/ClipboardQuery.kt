@@ -36,22 +36,23 @@ internal fun stripLimitClause(sortOrder: String): String {
 }
 
 internal fun relaxTimestampLowerBound(selection: String, selectionArgs: Array<String>): Array<String>? {
-    val mask = sqlCodeMask(selection)
-    val start = sqlTokenIndexOutsideQuotes(selection, TIMESTAMP, ignoreCase = true)
-    if (start < 0) return null
-
-    var index = start + TIMESTAMP.length
-    while (index < selection.length && selection[index].isWhitespace()) index++
-    index = when {
-        selection.regionMatches(index, ">=", 0, 2, ignoreCase = true) -> index + 2
-        selection.regionMatches(index, ">", 0, 1, ignoreCase = true) -> index + 1
-        selection.regionMatches(index, "BETWEEN", 0, 7, ignoreCase = true) -> index + 7
-        else -> return null
+    val tokens = tokenizeSql(selection)
+    val timestampIndex = tokens.indexOfFirst {
+        it.kind == SqlTokenKind.WORD && it.text.equals(TIMESTAMP, ignoreCase = true)
     }
-    while (index < selection.length && selection[index].isWhitespace()) index++
-    if (index >= selection.length || selection[index] != '?' || !mask[index]) return null
+    if (timestampIndex < 0) return null
 
-    val placeholderIndex = sqlPlaceholderCount(selection, index)
+    val operator = tokens.getOrNull(timestampIndex + 1) ?: return null
+    val isLowerBound = when {
+        operator.kind == SqlTokenKind.OPERATOR && (operator.text == ">=" || operator.text == ">") -> true
+        operator.kind == SqlTokenKind.WORD && operator.text.equals("BETWEEN", ignoreCase = true) -> true
+        else -> false
+    }
+    if (!isLowerBound) return null
+
+    val placeholder = tokens.getOrNull(timestampIndex + 2) ?: return null
+    if (placeholder.kind != SqlTokenKind.PLACEHOLDER) return null
+    val placeholderIndex = sqlPlaceholderCount(selection, placeholder.start)
     if (placeholderIndex !in selectionArgs.indices) return null
     if (selectionArgs[placeholderIndex] == NO_TIME_FLOOR) return null
     return selectionArgs.copyOf().also { it[placeholderIndex] = NO_TIME_FLOOR }

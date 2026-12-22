@@ -1,13 +1,10 @@
 package sumicya.gself
 
-import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
-
-private const val TAG = "Gself"
 
 private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
@@ -94,29 +91,5 @@ internal inline fun <T> HookRuntime.transaction(block: HookBatch.() -> T): T {
     } catch (error: Throwable) {
         batch.rollback()
         throw error
-    }
-}
-
-internal fun bootLog(api: XposedInterface, message: String) {
-    Log.i(TAG, message)
-    runCatching { api.log(Log.INFO, TAG, "[gself] $message") }
-}
-
-internal fun bootError(api: XposedInterface, group: String, error: Throwable) {
-    Log.e(TAG, "Hook 组失败：$group", error)
-    runCatching { api.log(Log.ERROR, TAG, "[gself] Hook 组失败：$group", error) }
-}
-
-internal fun eventLog(message: String) {
-    Log.d(TAG, message)
-}
-
-internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
-    val candidates = types.indices.filter { types[it].name == "android.content.Intent" }
-    val named = candidates.filter { names.getOrNull(it) == "intent" }
-    return when {
-        named.size == 1 -> named.single()
-        candidates.size == 1 -> candidates.single()
-        else -> null
     }
 }

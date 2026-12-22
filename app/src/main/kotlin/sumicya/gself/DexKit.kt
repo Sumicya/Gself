@@ -10,6 +10,3 @@ internal object DexKitLibrary {
         loaded = true
     }
 }
-
-internal fun <T> preferPrimaryDexCandidates(primary: List<T>, fallback: List<T>): List<T> =
-    if (primary.isEmpty()) fallback else primary

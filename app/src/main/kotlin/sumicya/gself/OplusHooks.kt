@@ -12,16 +12,7 @@ private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManageme
 
 private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
-internal fun HookRuntime.installOplusHooks() {
-    install("OplusProxyWakeLock 解冻") { installOplusWakeLock() }
-    install("Oplus 自启动 FCM 闸门") { installOplusStartupGate() }
-    install("Oplus 广播代理") { installOplusProxyBroadcast() }
-    install("Hans GMS 观察器限制") { installHansGmsRestrictions() }
-    install("Hans GMS 策略查询") { installHansGmsStrategyOverride() }
-    install("Oplus Google 防火墙") { installGoogleFirewall() }
-}
-
-private fun HookRuntime.installOplusWakeLock() {
+internal fun HookRuntime.installOplusWakeLock() {
     val owner = type(PROXY_WAKE_LOCK)
     val target = selectUnfreezeMethod(owner.declaredMethods, WorkSource::class.java)
         ?: error("没有唯一的 3/4 参 unfreezeIfNeed")
@@ -37,7 +28,7 @@ private fun HookRuntime.installOplusWakeLock() {
     }
 }
 
-private fun HookRuntime.installOplusStartupGate() {
+internal fun HookRuntime.installOplusStartupGate() {
     val owner = type(STARTUP)
     val targets = methods(owner, "shouldPreventSendReceiverReal") {
         it.returnType == Boolean::class.javaPrimitiveType
@@ -48,7 +39,7 @@ private fun HookRuntime.installOplusStartupGate() {
     }
 }
 
-private fun HookRuntime.installOplusProxyBroadcast() {
+internal fun HookRuntime.installOplusProxyBroadcast() {
     val owner = type(PROXY_BROADCAST)
     val resultClass = type("$PROXY_BROADCAST\$RESULT")
     val notInclude = field(resultClass, "NOT_INCLUDE").get(null)
@@ -67,14 +58,14 @@ private fun HookRuntime.installOplusProxyBroadcast() {
         val callerUid = args[2] as? Int
         val targetPackage = args[5] as? String
         val action = args[6] as? String
-        val appId = if (callerUid != null && Push.isPush(action)) OplusRuntime.gmsAppId() else -1
+        val appId = if (callerUid != null && Push.isPush(action)) PackageFacts.gmsAppId() else -1
         if (callerUid != null &&
             Push.shouldBypassProxy(callerUid, appId, action, Push.targetOf(intent), targetPackage)
         ) notInclude else chain.proceed()
     }
 }
 
-private fun HookRuntime.installHansGmsRestrictions() {
+internal fun HookRuntime.installHansGmsRestrictions() {
     val owner = type(HANS)
     val targets = listOf("registerGmsRestrictObserver", "updateGmsRestrict").flatMap { name ->
         methods(owner, name) { it.returnType == Void.TYPE }.also {
@@ -84,7 +75,7 @@ private fun HookRuntime.installHansGmsRestrictions() {
     hookAll(targets) { _, _ -> null }
 }
 
-private fun HookRuntime.installHansGmsStrategyOverride() {
+internal fun HookRuntime.installHansGmsStrategyOverride() {
     val strategy = try {
         type(STARTUP_STRATEGY)
     } catch (_: ClassNotFoundException) {
@@ -99,7 +90,7 @@ private fun HookRuntime.installHansGmsStrategyOverride() {
     hookAll(checks) { _, _ -> false }
 }
 
-private fun HookRuntime.installGoogleFirewall() {
+internal fun HookRuntime.installGoogleFirewall() {
     val owner = type(NETWORK_SERVICE)
     val intType = Int::class.javaPrimitiveType!!
     val target = method(owner, "setFirewallUidRuleForNetworkType") {
@@ -114,8 +105,8 @@ private fun HookRuntime.installGoogleFirewall() {
             shouldDropGoogleFirewallReject(
                 uid,
                 rule,
-                OplusRuntime.googleAppIds(),
-                OplusRuntime.batterySwitchesUnavailable(),
+                PackageFacts.googleAppIds(),
+                PackageFacts.batterySwitchesUnavailable(),
             )
         ) {
             if (firewallRejectLogAllowed(firewallRejectLogGate)) {

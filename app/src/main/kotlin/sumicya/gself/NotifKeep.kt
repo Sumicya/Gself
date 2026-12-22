@@ -1,7 +1,5 @@
 package sumicya.gself
 
-import android.service.notification.NotificationListenerService
-
 private val keepGate = LogGate(KEEP_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
 internal fun HookRuntime.installNotificationHook() {
@@ -23,11 +21,11 @@ internal fun HookRuntime.installNotificationHook() {
     hook(target) { chain ->
         val args = chain.args
         val reason = args.getOrNull(reasonIndex) as? Int
-        if (reason != NotificationListenerService.REASON_PACKAGE_CHANGED) {
+        if (!shouldKeepNotification(reason ?: -1)) {
             chain.proceed()
         } else {
             val packageName = args.getOrNull(packageIndex) as? String
-            OplusRuntime.invalidatePackageUid(packageName)
+            PackageFacts.invalidate(packageName)
             val n = keepGate.hit()
             if (n > 0) {
                 val message = "keep notification：$packageName（累计 ${keepGate.total()} 次）"
@@ -38,15 +36,3 @@ internal fun HookRuntime.installNotificationHook() {
         }
     }
 }
-
-internal fun notificationReasonIndex(
-    parameterTypes: Array<out Class<*>>, parameterNames: Array<String?>,
-): Int? {
-    val intType = Int::class.javaPrimitiveType
-    return parameterTypes.indices.singleOrNull {
-        parameterTypes[it] == intType && parameterNames.getOrNull(it) == "reason"
-    } ?: parameterTypes.indices.lastOrNull { parameterTypes[it] == intType }
-}
-
-internal fun notificationPackageIndex(parameterTypes: Array<out Class<*>>): Int? =
-    parameterTypes.indices.firstOrNull { parameterTypes[it] == String::class.java }
