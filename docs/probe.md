@@ -76,9 +76,19 @@ su -c "logcat -d -s OplusHansManager Gself | tail -100"
 
 时间下限被移除；要验证旧记录保留，需有超过原默认保留周期的历史数据。新复制的内容验证数量上限，长期保留由历史数据验证。
 
+若列表仍是 5 条，抓查询形状：
+
+```sh
+su -c "grep -ihE 'Gboard query|Gboard config' /data/adb/lspd/log/modules_*.log | tail -30"
+```
+
+把 `Gboard query[...]` 行贴回；`selection`、`sortOrder`、`limit` 可区分 5 参、6 参与 Bundle 重载，以及 5 条上限是否来自查询。
+
 ## 5. 验证 Google 通行密钥
 
 先确认第 2 节中的 GMS 安装记录，再使用 Google 密码管理器发起一次真实通行密钥流程。测试浏览器应是原允许列表之外的来源；否则成功结果无法区分是否由 Hook 解限。
+
+可用非允许列表浏览器访问 WebAuthn 测试站点（如 `webauthn.io`），创建或使用保存到 Google 密码管理器的通行密钥；Chrome 常在允许列表内，优先 Firefox、Brave 等。出现 `通行密钥解析器首次命中` 说明真实流程已进入 Hook。
 
 安装记录证明定位与挂载成功；只有真实流程成功，才证明当前 GMS 版本的行为通过。
 

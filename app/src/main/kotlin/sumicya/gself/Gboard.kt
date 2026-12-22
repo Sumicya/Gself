@@ -1,28 +1,98 @@
 package sumicya.gself
 
 import android.net.Uri
+import android.os.Bundle
+import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val CLIPBOARD_PROVIDER =
     "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider"
+private const val QUERY_ARG_SQL_SELECTION = "android:query-arg-sql-selection"
+private const val QUERY_ARG_SQL_SELECTION_ARGS = "android:query-arg-sql-selection-args"
+private const val QUERY_ARG_SQL_SORT_ORDER = "android:query-arg-sql-sort-order"
+private const val QUERY_ARG_SQL_LIMIT = "android:query-arg-sql-limit"
+private const val QUERY_ARG_LIMIT = "android:query-arg-limit"
+private const val CANCELLATION_SIGNAL = "android.os.CancellationSignal"
 private val CLIPBOARD_FLAGS = setOf(
     "enable_clipboard_entity_extraction",
     "enable_clipboard_query_refactoring",
 )
+private val gboardQueryLog = AtomicInteger()
+private val gboardConfigLog = AtomicInteger()
 
 internal fun HookRuntime.installGboardQuery() {
     val provider = type(CLIPBOARD_PROVIDER)
-    val target = method(provider, "query") {
-        it.parameterTypes.contentEquals(
-            arrayOf(
-                Uri::class.java, Array<String>::class.java, String::class.java,
-                Array<String>::class.java, String::class.java,
-            ),
-        )
-    }
-    hook(target) { chain ->
-        val rewritten = rewriteClipboardQueryArgs(chain.args)
+    val targets = methods(provider, "query") { isClipboardQuery(it.parameterTypes) }
+    check(targets.isNotEmpty()) { "Gboard ClipboardContentProvider 可识别的 query 重载为空" }
+    hookAll(targets) { executable, chain ->
+        val method = executable as Method
+        val rewritten = if (method.parameterTypes.size == 4) {
+            val bundle = chain.args.getOrNull(2) as? Bundle
+            logGboardQuery(
+                "bundle",
+                bundle?.getString(QUERY_ARG_SQL_SELECTION),
+                bundle?.getString(QUERY_ARG_SQL_SORT_ORDER),
+                bundle?.getString(QUERY_ARG_SQL_LIMIT) ?: bundle?.getString(QUERY_ARG_LIMIT),
+            )
+            val args = chain.args.toMutableList()
+            val copy = rewriteClipboardQueryBundle(bundle)
+            if (copy == null) null else args.also { it[2] = copy }.toTypedArray()
+        } else {
+            logGboardQuery(
+                "${method.parameterTypes.size}",
+                chain.args.getOrNull(2) as? String,
+                chain.args.getOrNull(4) as? String,
+                null,
+            )
+            rewriteClipboardQueryArgs(chain.args)
+        }
         if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
     }
+    bootLog(api, "Gboard query 重载：${targets.size} 个")
+}
+
+private fun isClipboardQuery(types: Array<Class<*>>): Boolean {
+    val five = types.size >= 5 &&
+        types[0] == Uri::class.java &&
+        types[1] == Array<String>::class.java &&
+        types[2] == String::class.java &&
+        types[3] == Array<String>::class.java &&
+        types[4] == String::class.java
+    if (five && (types.size == 5 || (types.size == 6 && types[5].name == CANCELLATION_SIGNAL))) {
+        return true
+    }
+    return types.size == 4 &&
+        types[0] == Uri::class.java &&
+        types[1] == Array<String>::class.java &&
+        types[2] == Bundle::class.java &&
+        types[3].name == CANCELLATION_SIGNAL
+}
+
+private fun rewriteClipboardQueryBundle(bundle: Bundle?): Bundle? {
+    if (bundle == null) return null
+    val rewrite = rewriteClipboardQuery(
+        selection = bundle.getString(QUERY_ARG_SQL_SELECTION),
+        selectionArgs = bundle.getStringArray(QUERY_ARG_SQL_SELECTION_ARGS),
+        sortOrder = bundle.getString(QUERY_ARG_SQL_SORT_ORDER),
+        limit = bundle.getString(QUERY_ARG_SQL_LIMIT) ?: bundle.getString(QUERY_ARG_LIMIT),
+    )
+    if (!rewrite.changed) return null
+    return Bundle(bundle).apply {
+        rewrite.selectionArgs?.let { putStringArray(QUERY_ARG_SQL_SELECTION_ARGS, it) }
+        rewrite.sortOrder?.let { putString(QUERY_ARG_SQL_SORT_ORDER, it) }
+        remove(QUERY_ARG_SQL_LIMIT)
+        remove(QUERY_ARG_LIMIT)
+    }
+}
+
+private fun HookRuntime.logGboardQuery(
+    source: String,
+    selection: String?,
+    sortOrder: String?,
+    limit: String?,
+) {
+    if (gboardQueryLog.incrementAndGet() > 8) return
+    bootLog(api, "Gboard query[$source]：selection=$selection；sortOrder=$sortOrder；limit=$limit")
 }
 
 internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {
@@ -35,6 +105,13 @@ internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {
     check(flagField.type == String::class.java) { "Gboard flag 字段类型变化：${flagField.type.name}" }
     hook(target) { chain ->
         val flag = chain.thisObject?.let { flagField.get(it) as? String }
-        if (flag != null && flag in CLIPBOARD_FLAGS) false else chain.proceed()
+        if (flag != null && flag in CLIPBOARD_FLAGS) {
+            if (gboardConfigLog.incrementAndGet() <= 3) {
+                bootLog(api, "Gboard config：$flag -> false")
+            }
+            false
+        } else {
+            chain.proceed()
+        }
     }
 }

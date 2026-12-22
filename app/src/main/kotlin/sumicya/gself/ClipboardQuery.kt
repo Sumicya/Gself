@@ -4,31 +4,58 @@ package sumicya.gself
 private val NO_TIME_FLOOR = Long.MIN_VALUE.toString()
 private const val TIMESTAMP = "timestamp"
 
+internal data class ClipboardQueryRewrite(
+    val selectionArgs: Array<String>?,
+    val sortOrder: String?,
+    val limit: String?,
+    val changed: Boolean,
+)
+
 @Suppress("UNCHECKED_CAST")
 internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     if (args.size < 5) return null
+    val rewrite = rewriteClipboardQuery(
+        selection = args[2] as? String,
+        selectionArgs = args[3] as? Array<String>,
+        sortOrder = args[4] as? String,
+        limit = null,
+    )
+    if (!rewrite.changed) return null
     val forwarded = args.toTypedArray()
+    rewrite.selectionArgs?.let { forwarded[3] = it }
+    rewrite.sortOrder?.let { forwarded[4] = it }
+    return forwarded
+}
+
+internal fun rewriteClipboardQuery(
+    selection: String?,
+    selectionArgs: Array<String>?,
+    sortOrder: String?,
+    limit: String?,
+): ClipboardQueryRewrite {
+    var nextArgs = selectionArgs
+    var nextSortOrder = sortOrder
+    var nextLimit = limit
     var changed = false
 
-    val selection = args[2] as? String
-    val selectionArgs = args[3] as? Array<String>
     if (selection != null && selectionArgs != null) {
         relaxTimestampLowerBound(selection, selectionArgs)?.let {
-            forwarded[3] = it
+            nextArgs = it
             changed = true
         }
     }
-
-    val sortOrder = args[4] as? String
     if (sortOrder != null) {
         val stripped = stripLimitClause(sortOrder)
         if (stripped != sortOrder) {
-            forwarded[4] = stripped
+            nextSortOrder = stripped
             changed = true
         }
     }
-
-    return if (changed) forwarded else null
+    if (!limit.isNullOrEmpty()) {
+        nextLimit = null
+        changed = true
+    }
+    return ClipboardQueryRewrite(nextArgs, nextSortOrder, nextLimit, changed)
 }
 
 internal fun stripLimitClause(sortOrder: String): String {

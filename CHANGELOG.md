@@ -1,3 +1,12 @@
+## 修正：Gboard 查询重载覆盖与通行密钥命中日志（2026-12-22）
+
+- **触发需求**：真机 8.240 已显示 Gboard 两个 Hook 安装成功，但复制 10 条后列表仍只有 5 条；通行密钥真实场景较少，需要一条命中日志确认流程进入 Hook。
+- **四问**：顶尖实践还会补什么：Gboard 可能走 5 参 `query`、6 参 `query(..., CancellationSignal)` 或 4 参 `query(..., Bundle, CancellationSignal)`，只挂 5 参会漏掉后两者；Bundle 路径的 `QUERY_ARG_SQL_LIMIT`／`QUERY_ARG_LIMIT` 也要移除；诊断日志只记查询形状，不记剪贴板内容；原始材料：用户 2026-12-22 22:51 的 Gboard 日志、`Gboard.kt`、`ClipboardQuery.kt`、`Passkey.kt`；方法：补齐三种重载、Bundle 限额键、首次查询与配置旗标日志，再用 9.241 构建复核；外部判据：93 个单测、编译 0 告警、lint 0 error、APK／dex 体积。
+- **变更内容**：`installGboardQuery` 改为匹配并挂载 5 参、6 参与 Bundle 4 参三种 `query` 重载，任一重载命中即改写；`ClipboardQuery.kt` 新增纯函数 `rewriteClipboardQuery` 与 `ClipboardQueryRewrite`，统一处理 selectionArgs、sortOrder 与显式 limit；`Gboard.kt` 新增 `rewriteClipboardQueryBundle`，移除 `android:query-arg-sql-limit` 与 `android:query-arg-limit`；新增 `Gboard query[N]` 首次 8 条查询形状日志、`Gboard config：旗标 -> false` 日志，以及 `通行密钥解析器首次命中` 日志；`GboardTest` 增加显式 limit 断言；`docs/probe.md` 增加 Gboard 查询形状抓取与通行密钥测试场景。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.9.241 -PversionCode=241 test assembleDebug` 通过（93 个单测全部通过，编译 0 告警）；`./gradlew :app:lintDebug` 0 error、10 条已知提示；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 23:05 +08:00：APK 83,868→86,464 B、dex 61,812→64,408 B、原生 0 B；主码 1,487→1,601 行；测试 92→93；测试文件 16 个；盲区 12 条。
+- **分支**：`main`，基线 `fc17d68`；本轮提交并推送到 `origin/main`，由 Actions 构建 `Gself-26.12.22.9.241`。
+- **回退**：上一版 `Gself-26.12.22.8.240`（artifact `17556966307`）。
+
 ## 修正：可选组跳过日志、通行密钥候选回退与 DEX 去重（2026-12-22）
 
 - **触发需求**：真机日志显示 system_server 八组都报 `已安装`，但 Hans 策略查询实际走了跳过分支；GMS 通行密钥组报 `Hook 组失败` 但原因缺失；Gboard 入口记录缺失。按日志逐项修，不把跳过写成安装成功。

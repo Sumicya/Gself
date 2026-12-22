@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 @Suppress("UNCHECKED_CAST")
@@ -22,6 +23,13 @@ class GboardTest {
         assertArrayEquals(arrayOf("query", Long.MIN_VALUE.toString()), forwarded[3] as Array<String>)
         assertArrayEquals(arrayOf("query", "123"), originalSelectionArgs)
         assertEquals("timestamp DESC limit 5", original[4])
+    }
+
+    @Test
+    fun removesExplicitLimitArgument() {
+        val rewrite = rewriteClipboardQuery(null, null, "timestamp DESC", "5")
+        assertTrue(rewrite.changed)
+        assertNull(rewrite.limit)
     }
 
     @Test

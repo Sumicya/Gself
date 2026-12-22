@@ -2,9 +2,11 @@ package sumicya.gself
 
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val passkeyLock = Any()
 private val assertedOrigins = WeakIdentityMap<Any, String>()
+private val passkeyHitLog = AtomicBoolean()
 @Volatile private var passkeyInstalled = false
 
 private val PASSKEY_PRIMARY = setOf("privilegedAllowlist", "apps", "cert_fingerprint_sha256")
@@ -33,7 +35,15 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
 
     transaction {
         hook(resolver) { chain ->
-            chain.thisObject?.let { assertedOrigins[it] } ?: chain.proceed()
+            val origin = chain.thisObject?.let { assertedOrigins[it] }
+            if (origin == null) {
+                chain.proceed()
+            } else {
+                if (passkeyHitLog.compareAndSet(false, true)) {
+                    bootLog(api, "通行密钥解析器首次命中")
+                }
+                origin
+            }
         }
         for ((constructor, index) in constructors) {
             hook(constructor) { chain ->
