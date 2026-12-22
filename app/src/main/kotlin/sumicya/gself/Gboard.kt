@@ -1,5 +1,6 @@
 package sumicya.gself
 
+import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import java.lang.reflect.Method
@@ -18,6 +19,8 @@ private val CLIPBOARD_FLAGS = setOf(
     "enable_clipboard_query_refactoring",
 )
 private val gboardQueryLog = AtomicInteger()
+private val gboardRewriteLog = AtomicInteger()
+private val gboardCursorLog = AtomicInteger()
 private val gboardConfigLog = AtomicInteger()
 
 internal fun HookRuntime.installGboardQuery() {
@@ -26,6 +29,7 @@ internal fun HookRuntime.installGboardQuery() {
     check(targets.isNotEmpty()) { "Gboard ClipboardContentProvider 可识别的 query 重载为空" }
     hookAll(targets) { executable, chain ->
         val method = executable as Method
+        val source = if (method.parameterTypes.size == 4) "bundle" else "${method.parameterTypes.size}"
         val rewritten = if (method.parameterTypes.size == 4) {
             val bundle = chain.args.getOrNull(2) as? Bundle
             logGboardQuery(
@@ -39,14 +43,19 @@ internal fun HookRuntime.installGboardQuery() {
             if (copy == null) null else args.also { it[2] = copy }.toTypedArray()
         } else {
             logGboardQuery(
-                "${method.parameterTypes.size}",
+                source,
                 chain.args.getOrNull(2) as? String,
                 chain.args.getOrNull(4) as? String,
                 null,
             )
             rewriteClipboardQueryArgs(chain.args)
         }
-        if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
+        if (rewritten != null && method.parameterTypes.size != 4) {
+            logGboardRewrite(source, rewritten)
+        }
+        val result = if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
+        if (result is Cursor) logGboardCursor(source, result)
+        result
     }
     bootLog(api, "Gboard query 重载：${targets.size} 个")
 }
@@ -95,6 +104,16 @@ private fun HookRuntime.logGboardQuery(
     bootLog(api, "Gboard query[$source]：selection=$selection；sortOrder=$sortOrder；limit=$limit")
 }
 
+private fun HookRuntime.logGboardRewrite(source: String, args: Array<Any?>) {
+    if (gboardRewriteLog.incrementAndGet() > 8) return
+    bootLog(api, "Gboard rewrite[$source]：selection=${args.getOrNull(2)}；sortOrder=${args.getOrNull(4)}")
+}
+
+private fun HookRuntime.logGboardCursor(source: String, cursor: Cursor) {
+    if (gboardCursorLog.incrementAndGet() > 8) return
+    bootLog(api, "Gboard cursor[$source]：count=${cursor.count}")
+}
+
 internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {
     val matches = findMethods(apkPaths, setOf("Invalid flag: ")) {
         it.returnType == "Ljava/lang/Object;"
@@ -105,13 +124,10 @@ internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {
     check(flagField.type == String::class.java) { "Gboard flag 字段类型变化：${flagField.type.name}" }
     hook(target) { chain ->
         val flag = chain.thisObject?.let { flagField.get(it) as? String }
-        if (flag != null && flag in CLIPBOARD_FLAGS) {
-            if (gboardConfigLog.incrementAndGet() <= 3) {
-                bootLog(api, "Gboard config：$flag -> false")
-            }
-            false
-        } else {
-            chain.proceed()
+        val result = chain.proceed()
+        if (flag != null && flag in CLIPBOARD_FLAGS && gboardConfigLog.incrementAndGet() <= 8) {
+            bootLog(api, "Gboard config：$flag -> $result")
         }
+        result
     }
 }

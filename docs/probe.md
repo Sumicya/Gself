@@ -79,10 +79,20 @@ su -c "logcat -d -s OplusHansManager Gself | tail -100"
 若列表仍是 5 条，抓查询形状：
 
 ```sh
-su -c "grep -ihE 'Gboard query|Gboard config' /data/adb/lspd/log/modules_*.log | tail -30"
+su -c "grep -ihE 'Gboard query|Gboard rewrite|Gboard cursor|Gboard config' /data/adb/lspd/log/modules_*.log | tail -60"
 ```
 
 把 `Gboard query[...]` 行贴回；`selection`、`sortOrder`、`limit` 可区分 5 参、6 参与 Bundle 重载，以及 5 条上限是否来自查询。
+
+9.242 起还会出现：
+
+```text
+Gboard rewrite[5]：selection=...；sortOrder=timestamp DESC
+Gboard cursor[5]：count=...
+Gboard config：旗标 -> 实际值
+```
+
+`cursor` 的 `count` 为 5 表示查询结果只有 5 条；`count` 为 10 而界面仍显示 5 条，表示上限在 UI 或配置层。
 
 ## 5. 验证 Google 通行密钥
 
