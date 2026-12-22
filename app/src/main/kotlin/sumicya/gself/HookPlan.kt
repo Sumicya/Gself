@@ -14,11 +14,11 @@ internal object HookPlan {
         HookGroup("Oplus Google 防火墙") { installGoogleFirewall() },
     )
 
-    fun packageGroups(packageName: String, sourceDir: String): List<HookGroup> = when (packageName) {
-        GMS -> listOf(HookGroup("Google 通行密钥解限") { installPasskey(sourceDir) })
+    fun packageGroups(packageName: String, apkPaths: List<String>): List<HookGroup> = when (packageName) {
+        GMS -> listOf(HookGroup("Google 通行密钥解限") { installPasskey(apkPaths) })
         GBOARD -> listOf(
             HookGroup("Gboard 剪贴板查询") { installGboardQuery() },
-            HookGroup("Gboard 剪贴板配置") { installGboardConfig() },
+            HookGroup("Gboard 剪贴板配置") { installGboardConfig(apkPaths) },
         )
         else -> emptyList()
     }

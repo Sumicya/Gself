@@ -13,9 +13,9 @@ class HookPlanTest {
 
     @Test
     fun packageGroupsMatchTargets() {
-        assertEquals(1, HookPlan.packageGroups(GMS, "/tmp/gms.apk").size)
-        assertEquals(2, HookPlan.packageGroups(GBOARD, "/tmp/gboard.apk").size)
-        assertEquals(0, HookPlan.packageGroups("com.example", "/tmp/app.apk").size)
+        assertEquals(1, HookPlan.packageGroups(GMS, listOf("/tmp/gms.apk")).size)
+        assertEquals(2, HookPlan.packageGroups(GBOARD, listOf("/tmp/gboard.apk")).size)
+        assertEquals(0, HookPlan.packageGroups("com.example", listOf("/tmp/app.apk")).size)
     }
 
     @Test

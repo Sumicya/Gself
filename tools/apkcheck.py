@@ -5,7 +5,7 @@
 
 - 入口类 `Lsumicya/gself/XposedMain;` 必须在 dex 里：R8 改名或裁剪后构建仍然成功，
   模块却会静默不加载。
-- `lib/arm64-v8a/libdexkit.so` 必须按 ZIP_STORED 存：`LspModuleClassLoader` 从
+- 原生库可选；若存在，必须按 ZIP_STORED 存：`LspModuleClassLoader` 从
   `base.apk!/lib/arm64-v8a` 直接 mmap，压过的 .so 会抛 `UnsatisfiedLinkError`（2026-11-07 真机实测）。
   ABI 只许 arm64-v8a（Android 16 设备全是 64 位）。
 - `assets/LICENSE` 必须与仓根 `LICENSE` 逐字节相同（GPL-3 §6 要求随包附许可）。
@@ -24,7 +24,6 @@ import zipfile
 
 BUDGET = {'apk': 700_000, 'dex': 250_000, 'native': 400_000}
 ENTRY = b'Lsumicya/gself/XposedMain;'
-SO = 'lib/arm64-v8a/libdexkit.so'
 
 
 def has(blob: bytes, s: str) -> bool:
@@ -202,8 +201,9 @@ def main() -> int:
         if 'META-INF/version-control-info.textproto' in infos:
             problems.append('APK 含 AGP Git revision 元数据，导致去号摘要随提交 SHA 变化')
         dex = b''.join(z.read(n) for n in infos if n.startswith('classes') and n.endswith('.dex'))
-        native = infos[SO].compress_size
-        stored = infos[SO].compress_type == zipfile.ZIP_STORED
+        libs = [i for i in infos.values() if i.filename.startswith('lib/')]
+        native = sum(i.compress_size for i in libs)
+        stored = all(i.compress_type == zipfile.ZIP_STORED for i in libs)
         abis = sorted({n.split('/')[1] for n in infos if n.startswith('lib/')})
         licensed = z.read('assets/LICENSE') == open('LICENSE', 'rb').read()
         icon = check_icon(z, problems)
@@ -212,9 +212,9 @@ def main() -> int:
 
     if ENTRY not in dex:
         problems.append('dex 里没有入口类 Lsumicya/gself/XposedMain;（R8 改名或裁剪）')
-    if not stored:
-        problems.append(f'{SO} 是压缩存储，必须 ZIP_STORED')
-    if abis != ['arm64-v8a']:
+    if libs and not stored:
+        problems.append('原生库是压缩存储，必须 ZIP_STORED')
+    if abis not in ([], ['arm64-v8a']):
         problems.append(f'lib/ 下的 ABI 是 {abis}，只允许 arm64-v8a')
     if not licensed:
         problems.append('assets/LICENSE 与仓根 LICENSE 不一致')

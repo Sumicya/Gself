@@ -19,10 +19,6 @@ android {
         versionName = providers.gradleProperty("versionName").orNull ?: "dev-$buildNumber"
         versionCode = buildNumber
 
-        // Android 16 设备全是 64 位；DexKit 自带四份 .so，只留本机这一份。
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
     }
 
     buildTypes {
@@ -55,9 +51,8 @@ android {
         }
     }
 
-    // LspModuleClassLoader 从 base.apk!/lib/arm64-v8a 直接 mmap .so，Bionic 要求它们按 STORED 存；
-    // 2026-10-30 设过 useLegacyPackaging = true，压过的 libdexkit.so 在真机上抛 UnsatisfiedLinkError，
-    // 所以保持 AGP 默认（STORED），并由 tools/apkcheck.py 断言。
+    // 模块不随包原生库；若以后加回 .so，LspModuleClassLoader 会从 base.apk!/lib 直接 mmap，
+    // Bionic 要求 STORED，tools/apkcheck.py 会断言。
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -82,7 +77,6 @@ kotlin {
 
 dependencies {
     compileOnly(libs.libxposed.api)
-    implementation(libs.dexkit)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

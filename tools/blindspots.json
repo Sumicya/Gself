@@ -34,7 +34,7 @@
     },
     {
       "path": "app/src/main/kotlin/sumicya/gself",
-      "why": "Hook 目标由 ROM 私有类反射定位，GMS/Gboard 方法由 DexKit 运行时扫描",
+      "why": "Hook 目标由 ROM 私有类反射定位，GMS/Gboard 方法由内置 DEX 扫描器定位",
       "limit": "静态扫描无法证明宿主版本的实际签名、唯一候选数量或 Hook 回调是否被执行"
     }
   ],
@@ -47,12 +47,12 @@
     {
       "path": "app/src/main/kotlin/sumicya/gself/Passkey.kt",
       "why": "Google Play 服务动态 DEX 会随版本变化",
-      "limit": "DexKit 唯一候选断言能阻止误 Hook，但不能替代目标设备上的通行密钥流程验证"
+      "limit": "唯一候选断言能阻止误 Hook，但不能替代目标设备上的通行密钥流程验证"
     },
     {
       "path": "app/src/main/kotlin/sumicya/gself/Gboard.kt",
       "why": "Gboard 私有剪贴板实现随应用版本变化",
-      "limit": "DexKit 与固定 query 签名不匹配时会安全跳过，需用实际剪贴板历史验证数量和保留时间"
+      "limit": "DEX 扫描器与固定 query 签名不匹配时会安全跳过，需用实际剪贴板历史验证数量和保留时间"
     },
     {
       "path": "app/src/main/kotlin/sumicya/gself/Broadcast.kt",

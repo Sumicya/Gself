@@ -16,6 +16,11 @@ class XposedMain : XposedModule() {
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         val runtime = HookRuntime(this, param.defaultClassLoader)
-        runtime.installAll(HookPlan.packageGroups(param.packageName, param.applicationInfo.sourceDir))
+        val info = param.applicationInfo
+        val apkPaths = buildList {
+            add(info.sourceDir)
+            info.splitSourceDirs?.let { addAll(it) }
+        }
+        runtime.installAll(HookPlan.packageGroups(param.packageName, apkPaths))
     }
 }

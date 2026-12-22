@@ -2,20 +2,23 @@ package sumicya.gself
 
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import org.luckypray.dexkit.DexKitBridge
-import org.luckypray.dexkit.query.FindMethod
-import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 private val passkeyLock = Any()
 private val assertedOrigins = WeakIdentityMap<Any, String>()
 @Volatile private var passkeyInstalled = false
 
-internal fun HookRuntime.installPasskey(apkPath: String) = synchronized(passkeyLock) {
-    if (passkeyInstalled) return
-    require(apkPath.isNotBlank()) { "GMS APK 路径为空" }
-    DexKitLibrary.load()
+private val PASSKEY_PRIMARY = setOf("privilegedAllowlist", "apps", "cert_fingerprint_sha256")
+private val PASSKEY_FALLBACK =
+    setOf("privilegedAllowlist", "privilegedAllowlist must be formatted properly")
+private val PASSKEY_SIGNATURE: (DexMethodRef) -> Boolean = {
+    it.returnType == "Ljava/lang/String;" && it.parameterTypes == listOf("Ljava/lang/String;")
+}
 
-    val resolver = locatePasskeyResolver(apkPath)
+internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(passkeyLock) {
+    if (passkeyInstalled) return
+    require(apkPaths.isNotEmpty()) { "GMS APK 路径为空" }
+
+    val resolver = locatePasskeyResolver(apkPaths)
     check(!Modifier.isStatic(resolver.modifiers)) {
         "允许列表来源解析器不是实例方法，无法关联 origin"
     }
@@ -43,20 +46,14 @@ internal fun HookRuntime.installPasskey(apkPath: String) = synchronized(passkeyL
     bootLog(api, "通行密钥解限 Hook 已安装（origin 构造器 ${constructors.size} 个）")
 }
 
-private fun HookRuntime.locatePasskeyResolver(apkPath: String): Method =
-    DexKitBridge.create(apkPath).use { bridge ->
-        fun find(vararg strings: String) = bridge.findMethod(
-            FindMethod.create().matcher(
-                MethodMatcher.create()
-                    .returnType(String::class.java)
-                    .paramTypes(String::class.java)
-                    .usingStrings(*strings),
-            ),
-        )
-        val matches = preferPrimaryDexCandidates(
-            find("privilegedAllowlist", "apps", "cert_fingerprint_sha256"),
-            find("privilegedAllowlist", "privilegedAllowlist must be formatted properly"),
-        )
-        check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}，拒绝猜测" }
-        matches.single().getMethodInstance(loader).apply { isAccessible = true }
+private fun HookRuntime.locatePasskeyResolver(apkPaths: List<String>): Method {
+    val primary = findMethods(apkPaths, PASSKEY_PRIMARY, PASSKEY_SIGNATURE)
+    val fallback = if (primary.isEmpty()) {
+        findMethods(apkPaths, PASSKEY_FALLBACK, PASSKEY_SIGNATURE)
+    } else {
+        emptyList()
     }
+    val matches = preferPrimaryDexCandidates(primary, fallback)
+    check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}，拒绝猜测" }
+    return resolveMethod(loader, matches.single())
+}

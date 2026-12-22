@@ -4,5 +4,4 @@
 # libxposed API 由框架在运行期提供。
 -dontwarn io.github.libxposed.api.**
 
-# DexKit AAR 自带 JNI keep 规则；不保留整个 DexKit API 面。
 -allowaccessmodification
