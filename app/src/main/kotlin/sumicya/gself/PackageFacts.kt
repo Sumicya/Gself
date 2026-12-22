@@ -63,7 +63,7 @@ internal object PackageFacts {
             val info = context.packageManager.getApplicationInfo(
                 BATTERY_PACKAGE, PackageManager.GET_META_DATA,
             )
-            info.metaData?.get(IGNORE_GMS_USER_SET)?.toString() == "true"
+            info.metaData?.getString(IGNORE_GMS_USER_SET) == "true"
         } catch (_: PackageManager.NameNotFoundException) {
             false
         } catch (_: RuntimeException) {
@@ -74,10 +74,10 @@ internal object PackageFacts {
 
     private fun systemContext(): Context? {
         contextRef.get()?.let { return it }
-        val resolved = runCatching {
+        val resolved = runCatchingNonFatal {
             val activityThread = Class.forName("android.app.ActivityThread")
-            val current = activityThread.getMethod("currentActivityThread").invoke(null) ?: return null
-            activityThread.getMethod("getSystemContext").invoke(current) as? Context
+            val current = activityThread.getMethod("currentActivityThread").invoke(null)
+            if (current == null) null else activityThread.getMethod("getSystemContext").invoke(current) as? Context
         }.getOrNull() ?: return null
         contextRef.compareAndSet(null, resolved)
         return contextRef.get() ?: resolved

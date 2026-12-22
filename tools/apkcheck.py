@@ -5,13 +5,14 @@
 
 - 入口类 `Lsumicya/gself/XposedMain;` 必须在 dex 里：R8 改名或裁剪后构建仍然成功，
   模块却会静默不加载。
-- 原生库可选；若存在，必须按 ZIP_STORED 存：`LspModuleClassLoader` 从
+- 当前方案不随包原生库；检查仍保留 `lib/` 的 ZIP_STORED 与 ABI 断言，供未来加回时使用。若存在，必须按 ZIP_STORED 存：`LspModuleClassLoader` 从
   `base.apk!/lib/arm64-v8a` 直接 mmap，压过的 .so 会抛 `UnsatisfiedLinkError`（2026-11-07 真机实测）。
   ABI 只许 arm64-v8a（Android 16 设备全是 64 位）。
 - `assets/LICENSE` 必须与仓根 `LICENSE` 逐字节相同（GPL-3 §6 要求随包附许可）。
 - 图标层：`mipmap-anydpi-v26` 恰 2 份且两层（background/foreground）都在；
   monochrome 已按 2026-12-07 的指令移除，因此反过来核它没残留在 AXML 或 resources.arsc 里。
-- 体积预算：APK 700000、dex 250000、原生 400000 字节。
+- Xposed 元数据三件套必须在包内：java_init.list、module.prop、scope.list。
+- 体积预算：APK 150000、dex 100000、原生 0 字节（纯 Kotlin 方案；加回原生库须同时上调预算并说明）。
 
 用法：`python3 tools/apkcheck.py [apk]`，默认取 `app/build/outputs/apk/debug/Gself-*.apk`。
 """
@@ -22,7 +23,7 @@ import struct
 import sys
 import zipfile
 
-BUDGET = {'apk': 700_000, 'dex': 250_000, 'native': 400_000}
+BUDGET = {'apk': 150_000, 'dex': 100_000, 'native': 0}
 ENTRY = b'Lsumicya/gself/XposedMain;'
 
 
@@ -205,7 +206,24 @@ def main() -> int:
         native = sum(i.compress_size for i in libs)
         stored = all(i.compress_type == zipfile.ZIP_STORED for i in libs)
         abis = sorted({n.split('/')[1] for n in infos if n.startswith('lib/')})
-        licensed = z.read('assets/LICENSE') == open('LICENSE', 'rb').read()
+        licensed = 'assets/LICENSE' in infos and z.read('assets/LICENSE') == open('LICENSE', 'rb').read()
+        meta = {
+            'META-INF/xposed/java_init.list': ('sumicya.gself.XposedMain',),
+            'META-INF/xposed/module.prop': ('minApiVersion=101', 'targetApiVersion=102'),
+            'META-INF/xposed/scope.list': (
+                'system',
+                'com.google.android.gms',
+                'com.google.android.inputmethod.latin',
+            ),
+        }
+        for name, needles in meta.items():
+            if name not in infos:
+                problems.append(f'APK 缺 {name}')
+                continue
+            content = z.read(name)
+            for needle in needles:
+                if needle.encode() not in content:
+                    problems.append(f'{name} 缺 {needle}')
         icon = check_icon(z, problems)
         version = check_version_metadata(z.read('AndroidManifest.xml'), problems)
         top = sorted(infos.values(), key=lambda i: i.compress_size, reverse=True)[:3]

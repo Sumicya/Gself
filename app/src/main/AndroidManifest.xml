@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Gself 是纯 Hook 模块：没有设置界面、没有白名单，安装后在 LSPosed 里勾选作用域即可生效。
+    Gself 是纯 Hook 模块：无设置界面、无白名单，安装后在 LSPosed 里勾选作用域即可生效。
     （包名与入口类同为 sumicya.gself / sumicya.gself.XposedMain。）
     这里不声明任何组件，也不申请任何权限：
     - 模块代码运行在被 Hook 的宿主进程内（system_server / GMS / Gboard），

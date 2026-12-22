@@ -34,6 +34,19 @@ class BroadcastDecisionTest {
     }
 
     @Test
+    fun ignoresRestrictionWhenDisabled() {
+        val decision = decideBroadcast(
+            action = GOOGLE_RESTRICT_CHANGE_ACTION,
+            intentTarget = null,
+            callerUid = 99,
+            gmsAppId = -1,
+            batteryUid = 99,
+            restrictEnabled = false,
+        )
+        assertEquals(BroadcastDecision.Ignore, decision)
+    }
+
+    @Test
     fun ignoresUntrustedCaller() {
         val decision = decideBroadcast(
             action = "com.google.android.c2dm.intent.RECEIVE",

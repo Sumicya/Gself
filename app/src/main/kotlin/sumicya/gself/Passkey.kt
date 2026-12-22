@@ -26,7 +26,7 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
         val index = originArgIndex(constructor.parameterTypes)
         if (index > 0) constructor.apply { isAccessible = true } to index else null
     }
-    check(constructors.isNotEmpty()) { "来源解析器类中没有可识别的 origin 构造器" }
+    check(constructors.isNotEmpty()) { "来源解析器类中可识别的 origin 构造器为空" }
 
     transaction {
         hook(resolver) { chain ->

@@ -155,7 +155,7 @@ jobs:
           ./gradlew -PversionName="${{ env.VERSION_NAME }}" -PversionCode="${{ env.VERSION_CODE }}" test assembleDebug
           mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Gself-${{ env.GSELF_VERSION }}.apk"
 
-      - name: 核 APK（入口类／原生库／许可／图标／体积）
+      - name: 核 APK（入口类／元数据／许可／图标／体积）
         id: apkcheck
         run: |
           set -euo pipefail

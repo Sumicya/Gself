@@ -4,6 +4,7 @@ package sumicya.gself
 private val NO_TIME_FLOOR = Long.MIN_VALUE.toString()
 private const val TIMESTAMP = "timestamp"
 
+@Suppress("UNCHECKED_CAST")
 internal fun rewriteClipboardQueryArgs(args: List<Any?>): Array<Any?>? {
     if (args.size < 5) return null
     val forwarded = args.toTypedArray()

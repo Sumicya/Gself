@@ -1,3 +1,13 @@
+## 自查：编译告警、DEX 扫描器边界、文档与 APK 预算（2026-12-22）
+
+- **触发需求**：用户要求主动自查，不等逐项指出。检查范围：Kotlin 编译告警、Android lint、DEX 扫描器边界、Hook 计划顺序、APK 元数据与体积预算、README／probe／盲区／模块注释的措辞与时效。
+- **四问**：顶尖实践还会补什么：编译告警清零、反射读取只吞普通异常、DEX 扫描器对空字符串集与重复路径有明确边界、Hook 安装顺序有测试锁定、APK 检查覆盖 Xposed 元数据三件套并用更紧的预算挡住体积回退；原始材料：基线 `cb7c30a2e8f144c41b3e572ae705c28100c79a3b`、`./gradlew :app:compileDebugKotlin --warning-mode all`、`./gradlew :app:lintDebug`、`tools/apkcheck.py`、`docs/probe.md`、`tools/blindspots.json`；方法：先跑编译与 lint 收集真实告警，再逐项修代码、补测试、收紧预算，最后用同一版本参数构建对比；外部判据：86 个单测、lint 0 error、APK／dex 体积、热路径分配、中文字符串集合。
+- **变更内容**：`ClipboardQuery.kt` 的 `String[]` 强转加 `@Suppress("UNCHECKED_CAST")`，`PackageFacts.kt` 的 `Bundle.get` 改为 `getString`，编译告警清零；新增 `runCatchingNonFatal`，反射字段读取、广播入口探测、系统 Context 解析与 Hook 回滚只吞普通异常，`VirtualMachineError`／`ThreadDeath` 继续上抛；`Dex.kt` 对空 `requiredStrings` 返回空、对重复 APK 路径去重、`classes*.dex` 正则提为常量、`ZipFile`／DEX 解析改为非致命捕获，并补 DEX 头偏移与 MUTF-8 注释；`XposedMain` 对非 GMS／Gboard 包直接返回，拆分 APK 路径过滤空白；`HookPlanTest` 增加 system_server 八组顺序与 Gboard 查询先于配置的断言，`CachedInt` 测试移到 `PackageFactsTest`；`tools/apkcheck.py` 增加 `java_init.list`／`module.prop`／`scope.list` 三件套断言，体积预算从 APK 700,000／dex 250,000／原生 400,000 收紧到 150,000／100,000／0；`docs/probe.md`、`tools/blindspots.json`、`module.prop`、`AndroidManifest.xml` 与 `.gitignore` 改写否定措辞与过期路径，工作流 APK 核验步骤改称「入口类／元数据／许可／图标／体积」，盲区新增 `Dex.kt` 条目（12 条）。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py --self-check && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；`./gradlew -PversionName=26.12.22.6.238 -PversionCode=238 test assembleDebug` 通过（86 个单测全部通过）；`./gradlew :app:compileDebugKotlin --warning-mode all` 0 条告警；`./gradlew :app:lintDebug` 0 error、10 条已知提示（targetSdk 36、私有 API 反射、Gradle／AGP 新版本、monochrome 已移除、dataExtractionRules、v26 资源目录）；`python3 tools/apkcheck.py` 通过。读数采样 2026-12-22 19:50 +08:00：APK 82,356→82,868 B、dex 60,292→60,812 B、原生 0→0 B；热路径 320,000 次判据分配 224→224 B、阳性对照 2,264,568 B；中文字符串字面量 43→43 个，8 条错误文案改为肯定式表述。APK 增加的 512 B 来自非致命捕获、路径去重、`classes*.dex` 常量与错误文案，预算仍保留约 45% 余量。
+- **规模**：主码 1,425→1,450 行，文件 21 个；测试 80→86，测试文件 16 个；盲区 11→12 条。
+- **分支**：`main`，基线 `cb7c30a2e8f144c41b3e572ae705c28100c79a3b`；本轮提交并推送到 `origin/main`。
+- **待真机确认**：DEX 扫描器的真实 GMS／Gboard 输入仍需目标设备验证；候选数不为 1 时该组跳过，其余 Hook 继续。回退包仍是 `Gself-26.12.22.5.237`（artifact `17539521927`）。
+
 ## 重写：去掉 DexKit 原生库，改用内置 DEX 扫描器（2026-12-22）
 
 - **触发需求**：用户指出包体积没有大变，认为上一轮重构不激进。上一轮 APK 501,280 B 中 `lib/arm64-v8a/libdexkit.so` 占 381,024 B（76%），Kotlin 代码只占 dex 88,736 B；DexKit 只用于按字符串找两个方法，却把整包体积锁在 500 KB。

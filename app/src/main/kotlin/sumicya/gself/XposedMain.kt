@@ -15,11 +15,12 @@ class XposedMain : XposedModule() {
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+        if (param.packageName != GMS && param.packageName != GBOARD) return
         val runtime = HookRuntime(this, param.defaultClassLoader)
         val info = param.applicationInfo
         val apkPaths = buildList {
-            add(info.sourceDir)
-            info.splitSourceDirs?.let { addAll(it) }
+            if (info.sourceDir.isNotBlank()) add(info.sourceDir)
+            info.splitSourceDirs?.filter { it.isNotBlank() }?.let { addAll(it) }
         }
         runtime.installAll(HookPlan.packageGroups(param.packageName, apkPaths))
     }

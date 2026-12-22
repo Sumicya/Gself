@@ -8,7 +8,7 @@ internal fun HookRuntime.installNotificationHook() {
         method.parameterTypes.lastOrNull() == Int::class.javaPrimitiveType &&
             method.parameterTypes.any { it == String::class.java }
     }
-    check(candidates.isNotEmpty()) { "cancelAllNotificationsInt 未找到有效签名" }
+    check(candidates.isNotEmpty()) { "cancelAllNotificationsInt 的有效签名为空" }
     val maxParameters = candidates.maxOf { it.parameterCount }
     val targets = candidates.filter { it.parameterCount == maxParameters }
     check(targets.size == 1) { "cancelAllNotificationsInt 存在同长度重载，拒绝猜测" }

@@ -43,7 +43,7 @@ internal fun <T : Any> releaseActiveIntent(active: MutableMap<T, Boolean>, inten
 }
 
 internal fun requireBroadcastHookCount(count: Int): Int {
-    check(count > 0) { "AMS/BroadcastController 没有可识别的广播入口" }
+    check(count > 0) { "AMS/BroadcastController 可识别的广播入口为空" }
     return count
 }
 

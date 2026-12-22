@@ -3,6 +3,8 @@ package sumicya.gself
 import java.lang.reflect.Method
 import java.util.zip.ZipFile
 
+private val CLASS_DEX = Regex("classes\\d*\\.dex")
+
 internal data class DexMethodRef(
     val className: String,
     val methodName: String,
@@ -16,19 +18,25 @@ internal fun findMethods(
     accept: (DexMethodRef) -> Boolean = { true },
 ): List<DexMethodRef> {
     val result = ArrayList<DexMethodRef>()
-    for (apkPath in apkPaths) {
-        runCatching {
+    for (apkPath in apkPaths.distinct()) {
+        try {
             ZipFile(apkPath).use { zip ->
                 val entries = zip.entries().asSequence()
-                    .filter { it.name.matches(Regex("classes\\d*\\.dex")) }
+                    .filter { it.name.matches(CLASS_DEX) }
                     .sortedBy { it.name }
                     .toList()
                 for (entry in entries) {
                     val dex = zip.getInputStream(entry).use { it.readBytes() }
-                    result += runCatching { findMethodsInDex(dex, requiredStrings, accept) }
-                        .getOrElse { emptyList() }
+                    result += try {
+                        findMethodsInDex(dex, requiredStrings, accept)
+                    } catch (error: Throwable) {
+                        if (error is VirtualMachineError || error is ThreadDeath) throw error
+                        emptyList()
+                    }
                 }
             }
+        } catch (error: Throwable) {
+            if (error is VirtualMachineError || error is ThreadDeath) throw error
         }
     }
     return result
@@ -40,8 +48,11 @@ internal fun findMethodsInDex(
     accept: (DexMethodRef) -> Boolean = { true },
 ): List<DexMethodRef> {
     if (dex.size < 112 || !dex.hasDexMagic()) return emptyList()
+    if (requiredStrings.isEmpty()) return emptyList()
     if (requiredStrings.any { !dex.containsAscii(it) }) return emptyList()
 
+    // DEX header offsets: string_ids(0x38), type_ids(0x40), proto_ids(0x48),
+    // method_ids(0x58), class_defs(0x60); 112 bytes is the fixed header size.
     val stringIdsSize = dex.u4(0x38)
     val stringIdsOff = dex.u4(0x3C)
     val typeIdsSize = dex.u4(0x40)
@@ -193,7 +204,8 @@ private fun ByteArray.containsAscii(target: String): Boolean {
     if (target.isEmpty()) return true
     val bytes = target.toByteArray(Charsets.UTF_8)
     outer@ for (index in 0..size - bytes.size) {
-        for (offset in bytes.indices) {
+        if (this[index] != bytes[0]) continue@outer
+        for (offset in 1 until bytes.size) {
             if (this[index + offset] != bytes[offset]) continue@outer
         }
         return true
@@ -228,6 +240,8 @@ private fun ByteArray.uleb128(offset: Int): Uleb {
     return Uleb(result, cursor)
 }
 
+// DEX strings are MUTF-8. Class names and target strings are ASCII, so UTF-8
+// decoding preserves every value this scanner compares.
 private fun ByteArray.readString(offset: Int): String {
     var cursor = uleb128(offset).next
     val start = cursor
@@ -235,6 +249,8 @@ private fun ByteArray.readString(offset: Int): String {
     return String(this, start, cursor - start, Charsets.UTF_8)
 }
 
+// Scans every code unit; callers require a unique signature match, so operand
+// bytes that happen to look like const-string cannot silently pick a wrong method.
 private fun ByteArray.constStringIndices(codeOff: Int): Set<Int> {
     if (codeOff + 16 > size) return emptySet()
     val insnsSize = u4(codeOff + 12)

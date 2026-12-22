@@ -15,12 +15,12 @@ private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS
 internal fun HookRuntime.installOplusWakeLock() {
     val owner = type(PROXY_WAKE_LOCK)
     val target = selectUnfreezeMethod(owner.declaredMethods, WorkSource::class.java)
-        ?: error("没有唯一的 3/4 参 unfreezeIfNeed")
+        ?: error("unfreezeIfNeed 的 3/4 参签名不唯一")
     target.isAccessible = true
     OplusRuntime.registerUnfreezeMethod(target)
 
     val constructors = owner.declaredConstructors
-    check(constructors.isNotEmpty()) { "$PROXY_WAKE_LOCK 没有构造器" }
+    check(constructors.isNotEmpty()) { "$PROXY_WAKE_LOCK 缺少构造器" }
     hookAll(constructors.asList()) { _, chain ->
         chain.proceed()
         chain.thisObject?.let { OplusRuntime.registerWakeLock(it) }
@@ -79,12 +79,12 @@ internal fun HookRuntime.installHansGmsStrategyOverride() {
     val strategy = try {
         type(STARTUP_STRATEGY)
     } catch (_: ClassNotFoundException) {
-        bootLog(api, "Hans GMS 策略查询：当前 ROM 未提供策略类，跳过可选分支")
+        bootLog(api, "Hans GMS 策略查询：当前 ROM 无策略类，跳过可选分支")
         return
     }
     val checks = selectGoogleRestrictionChecks(strategy.declaredMethods)
     if (checks.isEmpty()) {
-        bootLog(api, "Hans GMS 策略查询：当前 ROM 未提供 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
+        bootLog(api, "Hans GMS 策略查询：当前 ROM 无 isGoogleRestricInfoOn(int)，观察器限制仍独立生效")
         return
     }
     hookAll(checks) { _, _ -> false }

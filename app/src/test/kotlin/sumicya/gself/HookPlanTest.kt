@@ -19,14 +19,27 @@ class HookPlanTest {
     }
 
     @Test
-    fun cachedIntReloadsAfterInvalidation() {
-        var calls = 0
-        val cached = CachedInt { calls++; 7 }
-        assertEquals(7, cached.get())
-        assertEquals(7, cached.get())
-        assertEquals(1, calls)
-        cached.invalidate()
-        assertEquals(7, cached.get())
-        assertEquals(2, calls)
+    fun systemServerGroupsKeepInstallOrder() {
+        assertEquals(
+            listOf(
+                "AMS FCM 广播与 ColorOS 限制广播",
+                "通知保留",
+                "OplusProxyWakeLock 解冻",
+                "Oplus 自启动 FCM 闸门",
+                "Oplus 广播代理",
+                "Hans GMS 观察器限制",
+                "Hans GMS 策略查询",
+                "Oplus Google 防火墙",
+            ),
+            HookPlan.systemServer().map { it.name },
+        )
+    }
+
+    @Test
+    fun gboardGroupsKeepQueryBeforeConfig() {
+        assertEquals(
+            listOf("Gboard 剪贴板查询", "Gboard 剪贴板配置"),
+            HookPlan.packageGroups(GBOARD, listOf("/tmp/gboard.apk")).map { it.name },
+        )
     }
 }

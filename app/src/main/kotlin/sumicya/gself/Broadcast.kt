@@ -15,7 +15,7 @@ private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakHashMap<Intent, Boolean>()
 
 internal fun HookRuntime.installBroadcastHooks() {
-    val controller = runCatching { type(BROADCAST_CONTROLLER) }.getOrNull()
+    val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()
     val controllerTargets = controller?.let {
         findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
     } ?: LinkedHashMap()

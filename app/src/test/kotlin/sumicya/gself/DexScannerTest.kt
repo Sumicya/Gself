@@ -1,6 +1,10 @@
 package sumicya.gself
 
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class DexScannerTest {
@@ -28,5 +32,48 @@ class DexScannerTest {
         }
         assertEquals(1, matches.size)
         assertEquals("readConfig", matches.single().methodName)
+    }
+
+    @Test
+    fun returnsEmptyWhenRequiredStringMissing() {
+        assertTrue(findMethodsInDex(dex, setOf("not-present")).isEmpty())
+    }
+
+    @Test
+    fun findsMethodsInZipAndSkipsMissingPath() {
+        val zip = Files.createTempFile("gself-dex", ".apk").toFile()
+        try {
+            ZipOutputStream(zip.outputStream()).use { out ->
+                out.putNextEntry(ZipEntry("classes.dex"))
+                out.write(dex)
+                out.closeEntry()
+            }
+            val matches = findMethods(
+                listOf(zip.absolutePath, "/definitely/missing.apk"),
+                setOf("privilegedAllowlist", "apps", "cert_fingerprint_sha256"),
+            ) {
+                it.returnType == "Ljava/lang/String;" &&
+                    it.parameterTypes == listOf("Ljava/lang/String;")
+            }
+            assertEquals(1, matches.size)
+            assertEquals("test.Resolver", matches.single().className)
+        } finally {
+            zip.delete()
+        }
+    }
+
+    @Test
+    fun resolvesMethodByDescriptor() {
+        val method = resolveMethod(
+            SampleTarget::class.java.classLoader,
+            DexMethodRef(
+                "sumicya.gself.SampleTarget",
+                "resolve",
+                "Ljava/lang/String;",
+                listOf("Ljava/lang/String;"),
+            ),
+        )
+        assertEquals("resolve", method.name)
+        assertEquals(String::class.java, method.returnType)
     }
 }

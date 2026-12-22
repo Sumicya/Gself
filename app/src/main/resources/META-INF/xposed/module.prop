@@ -10,5 +10,5 @@ minApiVersion=101
 targetApiVersion=102
 # 作用域默认预选 system，用户仍可在 LSPosed 里改。
 staticScope=false
-# 拦截器自身抛出的异常由框架记录并当作「没有 hook」处理，不拖垮 system_server。
+# 拦截器自身抛出的异常由框架记录并按「无 Hook」处理，不拖垮 system_server。
 exceptionMode=protective

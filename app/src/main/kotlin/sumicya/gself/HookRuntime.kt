@@ -10,6 +10,13 @@ private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Fiel
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
 }
 
+internal inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (error: Throwable) {
+    if (error is VirtualMachineError || error is ThreadDeath) throw error
+    Result.failure(error)
+}
+
 internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     fun install(name: String, block: HookRuntime.() -> Unit): Boolean = try {
         block()
@@ -47,10 +54,10 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     }
 
     fun value(instance: Any, name: String): Any? =
-        runCatching { field(instance.javaClass, name).get(instance) }.getOrNull()
+        runCatchingNonFatal { field(instance.javaClass, name).get(instance) }.getOrNull()
 
     fun intValue(instance: Any, name: String): Int? =
-        runCatching { field(instance.javaClass, name).getInt(instance) }.getOrNull()
+        runCatchingNonFatal { field(instance.javaClass, name).getInt(instance) }.getOrNull()
 
     fun parameterNames(target: Executable): Array<String?> =
         target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
@@ -64,11 +71,11 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
         body: (Executable, XposedInterface.Chain) -> Any?,
     ) = transaction {
         targets.forEach { target -> hook(target) { chain -> body(target, chain) } }
-        check(!isEmpty()) { "没有可安装的 Hook 目标" }
+        check(!isEmpty()) { "可安装的 Hook 目标为空" }
     }
 }
 
-// 框架持有已安装的 Hook；句柄只用于安装失败时整组回滚，成功后即可丢弃。
+// 框架持有已安装的 Hook；句柄只用于安装异常时整组回滚，成功后即可丢弃。
 internal class HookBatch(private val runtime: HookRuntime) {
     private val installed = ArrayList<XposedInterface.HookHandle>()
 
@@ -79,7 +86,7 @@ internal class HookBatch(private val runtime: HookRuntime) {
     fun isEmpty(): Boolean = installed.isEmpty()
 
     fun rollback() {
-        installed.forEach { runCatching { it.unhook() } }
+        installed.forEach { runCatchingNonFatal { it.unhook() } }
         installed.clear()
     }
 }
