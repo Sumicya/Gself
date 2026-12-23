@@ -22,7 +22,7 @@ internal fun HookRuntime.installBroadcastHooks(fcmFixPresent: Boolean = false) {
 
     val selected = if (controllerTargets.isNotEmpty()) {
         try {
-            installBroadcastTargets(controllerTargets)
+            installBroadcastTargets(controllerTargets, fcmFixPresent)
             "BroadcastController" to controllerTargets.size
         } catch (error: Throwable) {
             if (error is VirtualMachineError || error is ThreadDeath) throw error
@@ -50,11 +50,14 @@ private fun HookRuntime.installAmsFallback(): Pair<String, Int> {
         )
     }
     requireBroadcastHookCount(fallback.second.size)
-    installBroadcastTargets(fallback.second)
+    installBroadcastTargets(fallback.second, fcmFixPresent)
     return fallback.first to fallback.second.size
 }
 
-private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, BroadcastTarget>) {
+private fun HookRuntime.installBroadcastTargets(
+    targets: LinkedHashMap<Method, BroadcastTarget>,
+    fcmFixPresent: Boolean,
+) {
     hookAll(targets.keys) { executable, chain ->
         val target = targets[executable as Method]!!
         val intent = chain.args.getOrNull(target.intentIndex) as? Intent
