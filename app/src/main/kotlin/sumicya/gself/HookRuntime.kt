@@ -5,6 +5,8 @@ import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
@@ -67,9 +69,26 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     fun parameterNames(target: Executable): Array<String?> =
         target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
 
-    fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle =
-        api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept { chain -> body(chain) }
+    private val handles = CopyOnWriteArrayList<XposedInterface.HookHandle>()
+    private val hookHits = ConcurrentHashMap<String, AtomicInteger>()
+
+    fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle {
+        val key = "${target.declaringClass.name}#${target.name}"
+        val handle = api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .intercept { chain ->
+                val hit = hookHits.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+                if (hit == 1) bootLog(api, "Hook 命中：$key")
+                try {
+                    body(chain)
+                } catch (error: Throwable) {
+                    bootError(api, "Hook 执行：$key", error)
+                    throw error
+                }
+            }
+        // 句柄必须由模块持有；丢弃后部分框架版本会回收 Hook。
+        handles += handle
+        return handle
+    }
 
     fun hookAll(
         targets: Iterable<Executable>,
