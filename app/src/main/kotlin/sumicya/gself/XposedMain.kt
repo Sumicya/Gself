@@ -11,7 +11,9 @@ class XposedMain : XposedModule() {
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         val runtime = HookRuntime(this, param.classLoader)
         bootLog(this, "Gself system_server：Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
-        runtime.installAll(HookPlan.systemServer())
+        val fcmFixPresent = hasFcmFix()
+        if (fcmFixPresent) bootLog(this, "检测到 FCMFix，跳过重叠的 FCM/Oplus Hook 组")
+        runtime.installAll(HookPlan.systemServer(fcmFixPresent))
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {

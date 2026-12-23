@@ -23,6 +23,7 @@ private val gboardQueryLog = AtomicInteger()
 private val gboardRewriteLog = AtomicInteger()
 private val gboardCursorLog = AtomicInteger()
 private val gboardUiLog = AtomicInteger()
+private val gboardLayoutLog = AtomicInteger()
 private val gboardConfigLog = AtomicInteger()
 
 internal fun HookRuntime.installGboardQuery() {
@@ -146,6 +147,39 @@ internal fun HookRuntime.installGboardUiProbe(apkPaths: List<String>) {
     }
     check(installed > 0) { "Gboard UI 候选 ${candidates.size} 个，可安装 0 个" }
     bootLog(api, "Gboard UI 探针：${installed}/${candidates.size} 个")
+}
+
+internal fun HookRuntime.installGboardLayoutProbe(apkPaths: List<String>) {
+    val refs = findMethodsByName(apkPaths, setOf("getView", "getItemViewType", "getViewTypeCount"))
+        .filter { it.className == "ainc" || it.className.endsWith(".ainc") }
+    if (refs.isEmpty()) {
+        bootLog(api, "Gboard layout 跳过：未找到 ainc 布局方法")
+        return
+    }
+    var installed = 0
+    for (ref in refs.take(12)) {
+        runCatchingNonFatal {
+            val target = resolveMethod(loader, ref)
+            if (!Modifier.isAbstract(target.modifiers)) {
+                hook(target) { chain ->
+                    val result = chain.proceed()
+                    if (gboardLayoutLog.incrementAndGet() <= 60) {
+                        val position = chain.args.getOrNull(0) as? Int
+                        bootLog(
+                            api,
+                            "Gboard layout[${ref.className}#${ref.methodName}]：" +
+                                "arg0=$position result=${result?.javaClass?.name ?: "null"}",
+                        )
+                    }
+                    result
+                }
+                installed++
+            }
+        }.onFailure {
+            bootLog(api, "Gboard layout 跳过：${ref.className}#${ref.methodName}")
+        }
+    }
+    bootLog(api, "Gboard layout 探针：${installed}/${refs.size} 个")
 }
 
 internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {

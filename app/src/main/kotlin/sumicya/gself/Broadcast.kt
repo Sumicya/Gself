@@ -14,7 +14,7 @@ private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakHashMap<Intent, Boolean>()
 
-internal fun HookRuntime.installBroadcastHooks() {
+internal fun HookRuntime.installBroadcastHooks(fcmFixPresent: Boolean = false) {
     val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()
     val controllerTargets = controller?.let {
         findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
@@ -62,6 +62,8 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
         val isPush = Push.isPush(action)
         val isRestriction = action == GOOGLE_RESTRICT_CHANGE_ACTION
         val decision = if (intent == null || (!isPush && !isRestriction)) {
+            BroadcastDecision.Ignore
+        } else if (isPush && fcmFixPresent) {
             BroadcastDecision.Ignore
         } else {
             val callerUid = if (target.processIndex != null) {
