@@ -27,15 +27,15 @@ internal fun HookRuntime.installBroadcastHooks(fcmFixPresent: Boolean = false) {
         } catch (error: Throwable) {
             if (error is VirtualMachineError || error is ThreadDeath) throw error
             bootError(api, "BroadcastController 挂载，回退 AMS", error)
-            installAmsFallback()
+            installAmsFallback(fcmFixPresent)
         }
     } else {
-        installAmsFallback()
+        installAmsFallback(fcmFixPresent)
     }
     bootLog(api, "广播入口：${selected.first}，已挂载 ${selected.second} 个方法")
 }
 
-private fun HookRuntime.installAmsFallback(): Pair<String, Int> {
+private fun HookRuntime.installAmsFallback(fcmFixPresent: Boolean): Pair<String, Int> {
     val ams = type(AMS)
     val publicTargets = findBroadcastTargets(
         methods(ams, "broadcastIntent") + methods(ams, "broadcastIntentWithFeature"),
