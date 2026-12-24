@@ -10,7 +10,7 @@
   - `installGboardLayoutProbe` 是诊断探针，找不到 `ainc` 时会自己跳过，不影响查询／配置／UI 三组。
 - **变更内容**：`HookRuntime.kt` 恢复 `retainedHooks` 并在 `hook()` 里强引用句柄；`Passkey.kt` 恢复 `error` 标签下的同类候选；`Gboard.kt` 恢复 `installGboardLayoutProbe`（用 `FirstN(60)` 限流）；`HookPlan.kt` 恢复「Gboard 剪贴板布局」组与 8 组注释；`PackageFacts.kt` 恢复 `FCM_FIX_PACKAGES`／`hasFcmFix`；`XposedMain.kt` 恢复检测日志；`HookPlanTest.kt` 回到 Gboard 4 组。
 - **验收**：`python3 -m py_compile tools/*.py`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 98,704／150,000、dex 76,656／100,000、原生 0、条目 13）。主码 1,812→1,887（+75），测试 1,110（不变）。
-- **分支**：`main`，基线 `5f54422`；`arena/88cf3df2-gself` 在 `c128f35`，同样基于 `c6cfb37`，main 验收后快进到 main；Actions 结果见本轮最终汇报。
+- **分支**：`main`，基线 `5f54422`；`arena/88cf3df2-gself` 在 `c128f35`，同样基于 `c6cfb37`，main 验收后快进到 main；Actions run `51573428675` 全绿，产物 `Gself-26.12.24.11.264`（artifact `17762404309`）。
 - **待真机复核**：`grep -ihE '另有 FCM 修复模块|通行密钥候选方法|通行密钥解析器首次命中|Gboard layout|Hook 命中|广播 Hook|FCM 首次放行' /data/adb/lspd/log/modules_*.log | tail -40`——重点看 `通行密钥候选方法：N 个`（N≥1）与 `通行密钥解析器首次命中` 是否出现。
 
 ## 修复：按上游补 onPackageReady 与 ColorOS 判据（2026-12-24）
