@@ -14,7 +14,7 @@ private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakHashMap<Intent, Boolean>()
 
-internal fun HookRuntime.installBroadcastHooks(fcmFixPresent: Boolean = false) {
+internal fun HookRuntime.installBroadcastHooks() {
     val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()
     val controllerTargets = controller?.let {
         findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
@@ -22,20 +22,20 @@ internal fun HookRuntime.installBroadcastHooks(fcmFixPresent: Boolean = false) {
 
     val selected = if (controllerTargets.isNotEmpty()) {
         try {
-            installBroadcastTargets(controllerTargets, fcmFixPresent)
+            installBroadcastTargets(controllerTargets)
             "BroadcastController" to controllerTargets.size
         } catch (error: Throwable) {
             if (error is VirtualMachineError || error is ThreadDeath) throw error
             bootError(api, "BroadcastController 挂载，回退 AMS", error)
-            installAmsFallback(fcmFixPresent)
+            installAmsFallback()
         }
     } else {
-        installAmsFallback(fcmFixPresent)
+        installAmsFallback()
     }
     bootLog(api, "广播入口：${selected.first}，已挂载 ${selected.second} 个方法")
 }
 
-private fun HookRuntime.installAmsFallback(fcmFixPresent: Boolean): Pair<String, Int> {
+private fun HookRuntime.installAmsFallback(): Pair<String, Int> {
     val ams = type(AMS)
     val publicTargets = findBroadcastTargets(
         methods(ams, "broadcastIntent") + methods(ams, "broadcastIntentWithFeature"),
@@ -50,13 +50,12 @@ private fun HookRuntime.installAmsFallback(fcmFixPresent: Boolean): Pair<String,
         )
     }
     requireBroadcastHookCount(fallback.second.size)
-    installBroadcastTargets(fallback.second, fcmFixPresent)
+    installBroadcastTargets(fallback.second)
     return fallback.first to fallback.second.size
 }
 
 private fun HookRuntime.installBroadcastTargets(
     targets: LinkedHashMap<Method, BroadcastTarget>,
-    fcmFixPresent: Boolean,
 ) {
     hookAll(targets.keys) { executable, chain ->
         val target = targets[executable as Method]!!
@@ -65,8 +64,6 @@ private fun HookRuntime.installBroadcastTargets(
         val isPush = Push.isPush(action)
         val isRestriction = action == GOOGLE_RESTRICT_CHANGE_ACTION
         val decision = if (intent == null || (!isPush && !isRestriction)) {
-            BroadcastDecision.Ignore
-        } else if (isPush && fcmFixPresent) {
             BroadcastDecision.Ignore
         } else {
             val callerUid = if (target.processIndex != null) {

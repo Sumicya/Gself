@@ -1,3 +1,12 @@
+## 修复：不再因「另一个 FCM 模块已安装」撤掉自己的 Hook 组（2026-12-24）
+
+- **触发需求**：用户报告「删 so 库之后模块没用了」。先核 12-22 的真机读数（8.240 条目）：system_server 八组全部 `已安装`、通行密钥命中唯一解析器 `odh#a`、FCM 首次放行，说明去掉 `.so` 不是整体失效的原因；再看 12-23 的 `c4cd46d`，它在 `hasFcmFix()` 为真时把「OplusProxyWakeLock 解冻」「Oplus 自启动 FCM 闸门」「Oplus 广播代理」三组直接从计划里过滤掉，并让 AMS 广播 Hook 对 FCM 推送直接 `Ignore`。而 `hasFcmFix()`（`app/src/main/kotlin/sumicya/gself/PackageFacts.kt`）只查包是否**安装**，不查它是否在 LSPosed 里启用、是否作用于同一进程：装了却停用的 FCM 修复模块会让本模块也跟着不干活，日志仍是「八组已安装」少了三组。
+- **四问**：顶尖实践还会补什么：共存判据必须区分「已安装」与「确实生效」，拿不到生效证据时应保守地做满自己那份，而不是把功能让给一个可能没启用的模块；原始材料：`c4cd46d`、`cfb0d6e`、`0817a4c` 三个提交的改动、`PackageFacts.kt` 的 `hasFcmFix`、`Broadcast.kt` 的 `isPush && fcmFixPresent -> Ignore`、8.240 真机条目；方法：去掉「按安装状态减组」的分支，检测结果只写日志；外部判据：python 门禁、CI 单测与 APK 体积。
+- **变更内容**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 去掉 `fcmFixPresent` 参数与 `isPush && fcmFixPresent -> BroadcastDecision.Ignore` 分支，`installBroadcastHooks`／`installAmsFallback`／`installBroadcastTargets` 恢复无参签名；`app/src/main/kotlin/sumicya/gself/HookPlan.kt` 的 `systemServer()` 固定返回 8 组；`app/src/main/kotlin/sumicya/gself/XposedMain.kt` 保留检测，但只记一行「另有 FCM 修复模块已安装：本模块仍装全组；若 FCM 行为异常，先停用其中一个模块」；`app/src/test/kotlin/sumicya/gself/HookPlanTest.kt` 删掉 `fcmFixSkipsOverlappingGroups` 断言（该行为已不存在）。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；沙箱无 Maven 仓库网络，`./gradlew test assembleDebug` 与 `tools/apkcheck.py` 由 Actions 执行。
+- **分支**：`main`，基线 `048ec0f`；提交推送到 `arena/88cf3df2-gself` 后快进 `main`。
+- **待真机复核**：新包装好后 `grep -ihE '已安装|已跳过|另有 FCM|Hook 命中' /data/adb/lspd/log/modules_*.log | tail -20`，应能看到 8 组安装记录（旧包在装了 FCMFix 的设备上只有 5 组）。
+
 ## 诊断：Gboard 剪贴板 UI 适配器计数探针（2026-12-22）
 
 - **触发需求**：10.242 真机日志已显示 `Gboard cursor[5]：count=8`，查询返回 8 条，但 Gboard 剪贴板面板仍只显示 5 条；此前只给查询与配置探针，缺 UI 层探针，导致多轮猜测。
