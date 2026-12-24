@@ -5,15 +5,11 @@ import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
 }
-
-// HookRuntime 只是每次安装时的局部对象；句柄若只挂在它身上，安装函数返回后可被回收。
-private val retainedHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
 
 internal class HookSkipped(val reason: String) : RuntimeException(reason)
 
@@ -76,7 +72,7 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
 
     fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle {
         val key = "${target.declaringClass.name}#${target.name}"
-        val handle = api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+        return api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept { chain ->
                 val hit = hookHits.getOrPut(key) { AtomicInteger() }.incrementAndGet()
                 if (hit == 1) bootLog(api, "Hook 命中：$key")
@@ -87,9 +83,6 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
                     throw error
                 }
             }
-        // 句柄必须由模块长期持有；HookRuntime 局部实例返回后会被回收。
-        retainedHooks += handle
-        return handle
     }
 
     fun hookAll(

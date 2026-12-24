@@ -8,15 +8,6 @@ import java.util.concurrent.atomic.AtomicReference
 private const val BATTERY_PACKAGE = "com.oplus.battery"
 private const val IGNORE_GMS_USER_SET = "IgnoreGmsUserSet"
 private const val UID_CACHE_LIMIT = 64
-private val FCM_FIX_PACKAGES = listOf(
-    "com.kooritea.fcmfix",
-    "io.github.artifical0.fcmfix.coloros",
-    "io.github.zopulus.ffc",
-)
-
-internal fun hasFcmFix(): Boolean =
-    FCM_FIX_PACKAGES.any { PackageFacts.packageUid(it)?.let { uid -> uid >= 0 } == true }
-
 private val googlePackages = listOf(
     GMS, "com.google.android.gsf", "com.android.vending", "com.google.android.configupdater",
 )

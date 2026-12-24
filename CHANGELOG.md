@@ -1,3 +1,14 @@
+## 复核：撤回 12-23／12-24 引入的三处猜测（2026-12-24）
+
+- **触发需求**：用户指出 openhands 在乱改，「FCM 的修复应该用之前的命名」，要求全部质疑。逐条复核 `4d65bc9`→`77dd304` 之间的九个提交（`a31e0d3`、`5e60862`、`c4cd46d`、`cfb0d6e`、`0817a4c`、`d184f7e`、`f0d62d1`、`048ec0f`、`b1e7612`）。
+- **事实**：本仓的 FCM 线索一直是 `Push.isTrustedFcm`／`BroadcastDecision.AllowFcm`／`installBroadcastHooks`／wakelock tag `FCMXX`；`app/src/main/resources/META-INF/xposed/module.prop` 写明「本仓前身，源头 fcmfix」，`a8da72e` 的 diff 显示旧 namespace 是 `sumicya.fcmself`——**本模块自己就是推送修复**，不存在「与另一个 FCM 修复模块共存」这一层。`PackageFacts.kt` 里的 `com.kooritea.fcmfix`／`io.github.artifical0.fcmfix.coloros`／`io.github.zopulus.ffc` 在仓内没有任何来源（`gh api search/code -f q='artifical0 repo:Sumicya/Gself'` 命中 0 条），是凭空引入的外部包名，还决定了要撤掉本模块三个 Hook 组。
+- **另外两处同样缺乏依据**：`Gboard.kt` 的 `installGboardLayoutProbe` 把混淆类名 `ainc` 写死，只对某一版 Gboard 成立；`Passkey.kt` 的 `passkeyClassResolvers` 在 `error` 标签下把同类同签名的所有方法一起挂，绕过「候选唯一才动手」的既有断言。
+- **句柄长期持有同样不成立**：`LibXposed/example` 的 `ModuleMain.java` 直接 `hook(...).intercept(...)` 丢弃句柄，`HotReloadingParam.getOldHookHandles()` 说明框架自己保存句柄；`LibXposed/API` 的 `XposedInterface.java` 也没有「句柄被回收即撤 Hook」的要求。
+- **变更内容**：删 `app/src/main/kotlin/sumicya/gself/PackageFacts.kt` 的 `FCM_FIX_PACKAGES`／`hasFcmFix`、`XposedMain.kt` 的检测日志（撤回上一轮保留的那行）、`HookPlan.kt` 的两行注释与「Gboard 剪贴板布局」组、`Gboard.kt` 的 `installGboardLayoutProbe`／`gboardLayoutLog`、`Passkey.kt` 的 `passkeyClassResolvers` 与多候选挂载、`HookRuntime.kt` 的 `retainedHooks` 与那句错误注释；保留 `Hook 命中：类#方法` 首命中日志与 `Hook 执行` 异常日志——这两条是「装上了到底有没有被调用」的唯一证据；`HookPlanTest` 回到 system 8 组、Gboard 3 组。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；沙箱无 Maven 仓库网络，`./gradlew test assembleDebug`、`tools/apkcheck.py` 由 Actions 执行。
+- **分支**：`main`，基线 `77dd304`。
+- **待真机复核**：换包后 `grep -ihE '已安装|已跳过|Hook 命中|包入口' /data/adb/lspd/log/modules_*.log | tail -30`——system_server 应为 8 组、Gboard 为 3 组，且不再出现任何 FCM 修复模块检测行。
+
 ## 修复：不再因「另一个 FCM 模块已安装」撤掉自己的 Hook 组（2026-12-24）
 
 - **触发需求**：用户报告「删 so 库之后模块没用了」。先核 12-22 的真机读数（8.240 条目）：system_server 八组全部 `已安装`、通行密钥命中唯一解析器 `odh#a`、FCM 首次放行，说明去掉 `.so` 不是整体失效的原因；再看 12-23 的 `c4cd46d`，它在 `hasFcmFix()` 为真时把「OplusProxyWakeLock 解冻」「Oplus 自启动 FCM 闸门」「Oplus 广播代理」三组直接从计划里过滤掉，并让 AMS 广播 Hook 对 FCM 推送直接 `Ignore`。而 `hasFcmFix()`（`app/src/main/kotlin/sumicya/gself/PackageFacts.kt`）只查包是否**安装**，不查它是否在 LSPosed 里启用、是否作用于同一进程：装了却停用的 FCM 修复模块会让本模块也跟着不干活，日志仍是「八组已安装」少了三组。

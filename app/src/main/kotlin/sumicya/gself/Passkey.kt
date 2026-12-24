@@ -26,12 +26,6 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
     check(!Modifier.isStatic(resolver.modifiers)) {
         "允许列表来源解析器不是实例方法，无法关联 origin"
     }
-    val resolvers = if (label == "error") {
-        passkeyClassResolvers(apkPaths, resolver.declaringClass.name).ifEmpty { listOf(resolver) }
-    } else {
-        listOf(resolver)
-    }
-    bootLog(api, "通行密钥候选方法：${resolvers.size} 个")
     val constructors = resolver.declaringClass.declaredConstructors.mapNotNull { constructor ->
         val index = originArgIndex(constructor.parameterTypes)
         if (index > 0) constructor.apply { isAccessible = true } to index else null
@@ -40,17 +34,15 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
     bootLog(api, "通行密钥 origin 构造器：${constructors.size} 个")
 
     transaction {
-        for (candidate in resolvers) {
-            hook(candidate) { chain ->
-                val origin = chain.thisObject?.let { assertedOrigins[it] }
-                if (origin == null) {
-                    chain.proceed()
-                } else {
-                    if (passkeyHitLog.compareAndSet(false, true)) {
-                        bootLog(api, "通行密钥解析器首次命中")
-                    }
-                    origin
+        hook(resolver) { chain ->
+            val origin = chain.thisObject?.let { assertedOrigins[it] }
+            if (origin == null) {
+                chain.proceed()
+            } else {
+                if (passkeyHitLog.compareAndSet(false, true)) {
+                    bootLog(api, "通行密钥解析器首次命中")
                 }
+                origin
             }
         }
         for ((constructor, index) in constructors) {
@@ -66,15 +58,6 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
     passkeyInstalled = true
     bootLog(api, "通行密钥解限 Hook 已安装（origin 构造器 ${constructors.size} 个）")
 }
-
-private fun HookRuntime.passkeyClassResolvers(apkPaths: List<String>, className: String): List<Method> =
-    findMethods(apkPaths, emptySet()) {
-        it.className == className &&
-            it.returnType == "Ljava/lang/String;" &&
-            it.parameterTypes == listOf("Ljava/lang/String;")
-    }.mapNotNull { ref ->
-        runCatchingNonFatal { resolveMethod(loader, ref) }.getOrNull()
-    }.filter { !Modifier.isAbstract(it.modifiers) }
 
 private fun HookRuntime.locatePasskeyResolver(apkPaths: List<String>): Pair<Method, String> {
     val primary = findMethods(apkPaths, PASSKEY_PRIMARY, PASSKEY_SIGNATURE)
