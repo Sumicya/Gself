@@ -85,6 +85,11 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
             }
     }
 
+    // 上游 ByteJuno/fcmfix-coloros 的做法：ColorOS 的 AOT services.jar 会把短包装方法内联进调用方，
+    // 只挂 Hook 不触发；先对调用方去优化，Hook 才会被调用。
+    fun deoptimize(target: Executable): Boolean =
+        runCatchingNonFatal { api.deoptimize(target) }.getOrDefault(false)
+
     fun hookAll(
         targets: Iterable<Executable>,
         body: (Executable, XposedInterface.Chain) -> Any?,

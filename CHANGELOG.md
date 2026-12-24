@@ -1,15 +1,33 @@
-## 修复：按上游补 Android 16/17 广播入口与 ColorOS 判据（2026-12-24）
+## 修复：按上游补 onPackageReady 与 ColorOS 判据（2026-12-24）
 
 - **触发**：用户报告 250 版「全部无效」，并指出此前没有查上游。
 - **更正**：12-24 诊断条把 `com.kooritea.fcmfix`、`io.github.artifical0.fcmfix.coloros` 判为「凭空引入」不成立。GitHub 全站检索到 `Xposed-Modules-Repo/com.kooritea.fcmfix`（38★）与 `Xposed-Modules-Repo/io.github.artifical0.fcmfix.coloros`（8★）；上游仓库为 `kooritea/fcmfix`、`ByteJuno/fcmfix-coloros`、`yangFenTuoZi/GooglePasswordManagerUnlock`、`chenyue404/GboardHook`。旧条保留，本条更正。
-- **上游事实**：`ByteJuno/fcmfix-coloros` 的 `BroadcastFix.java` 同时挂 `broadcastIntentWithFeature`（Binder 入口，防 Intent 被克隆后丢 flag）与 `broadcastIntentLockedTraced`，并调用 `deoptimizeBroadcastCallers()` 反优化 AOT 内联；`KeepNotification.java` 保留 `REASON_PACKAGE_CHANGED` 与 `10020/10021`；`OplusStartupFix.java` 挂 `shouldPreventSendReceiver(Real)`、`isAllowStartFromBindService`、`isAllowStartFromStartService`、`validStartProcessFromBroadcast`、`isAppClassifyRestricted`；`OplusGoogleServiceFix.java` 挂 `isSysRestrictionCpn`、`isGmsRestricted`、`isGoogleRestricInfoOn`；`OplusProxyFix.java` 挂 `checkJobIfRestricted`、`enqueueProxyBroadcastLocked` 与三类包名；`XposedMain.java` 用 `onPackageReady` + `getClassLoader()`。
-- **本仓缺口**：`Broadcast.kt` 只挂 `broadcastIntentLocked`，没有入口/traced/反优化；`XposedMain.kt` 用 `onPackageLoaded` + `defaultClassLoader`；`NotifPolicy.kt` 只认 `REASON_PACKAGE_CHANGED`；`OplusHooks.kt` 只覆盖 5 个方法且只认单一包名。
-- **变更**：`Broadcast.kt` 收集 `broadcastIntentWithFeature` + `broadcastIntentLocked` + `broadcastIntentLockedTraced`，按 `ProcessRecord`/`BroadcastRecord` 取 callerUid，调用 `api.deoptimize` 反优化广播链；`XposedMain.kt` 改 `onPackageReady` + `classLoader` + `isFirstPackage`；`NotifPolicy.kt` 增加 10020/10021；`OplusHooks.kt` 增加上述方法、Hans 决策、CpnProxy/Hans job 与三类包名候选；`BroadcastPolicy.kt` 暴露 `BROADCAST_RECORD` 常量。
-- **验收**：`py_compile`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 93,740／150,000、dex 71,692／100,000、原生 0、条目 13）。改后主码 1,786 行、测试 1,110 行；相对上一轮 1,680／1,108 增加 106／2 行。
-- **分支**：`main`，基线 `d2822fd`；提交 `8c26fdd`，连同本条文档提交推送 `origin/main`；Actions 结果见本轮最终汇报。
-- **待真机复核**：重点看 `广播入口：…反优化 N 个`、`Hook 命中：…broadcastIntentWithFeature`、`Hook 命中：…cancelAllNotificationsInt`、`Oplus unfreeze 调用成功`、`通行密钥解析器首次命中`、`Gboard query`。若仍 0 行，按 `Hook 命中` 是否出现区分「没注入」与「注入了但目标没被调用」。
+- **上游事实**：`ByteJuno/fcmfix-coloros` 的 `KeepNotification.java` 保留 `REASON_PACKAGE_CHANGED` 与 `10020/10021`；`OplusStartupFix.java` 挂 `shouldPreventSendReceiver(Real)`、`isAllowStartFromBindService`、`isAllowStartFromStartService`、`validStartProcessFromBroadcast`、`isAppClassifyRestricted`；`OplusGoogleServiceFix.java` 挂 `isSysRestrictionCpn`、`isGmsRestricted`、`isGoogleRestricInfoOn`；`OplusProxyFix.java` 挂 `checkJobIfRestricted`、`enqueueProxyBroadcastLocked` 与三类包名；`XposedMain.java` 用 `onPackageReady` + `getClassLoader()`；`yangFenTuoZi/GooglePasswordManagerUnlock` 用 `loadApp(gmsPackage)`（等价 onPackageReady）。
+- **本仓缺口**：`XposedMain.kt` 用 `onPackageLoaded` + `defaultClassLoader`；`NotifPolicy.kt` 只认 `REASON_PACKAGE_CHANGED`；`OplusHooks.kt` 只覆盖 5 个方法且只认单一包名。
+- **变更**：`XposedMain.kt` 改 `onPackageReady` + `classLoader` + `isFirstPackage`；`NotifPolicy.kt` 增加 10020/10021；`OplusHooks.kt` 增加上述方法、Hans 决策、CpnProxy/Hans job 与三类包名候选；`Broadcast.kt` 在已推送的 entry+locked/traced 基础上，把 callerUid 改为优先取 `ProcessRecord`/`BroadcastRecord`（traced 在 handler 线程执行，`Binder.getCallingUid()` 已不是发送方）；`BroadcastPolicy.kt` 暴露 `BROADCAST_RECORD` 常量。
+- **验收**：`py_compile`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 95,936／150,000、dex 73,888／100,000、原生 0、条目 13）。合并后主码 1,812 行、测试 1,110 行。
+- **分支**：`main`，基线 `d2822fd`；广播修复由远端 `c1118cb` 先到，本仓 `8c26fdd` 与 `0a8a8b4` 合并后推送 `origin/main`，Actions 结果见本轮最终汇报。
+- **待真机复核**：重点看 `广播 Hook：entry=…，locked=…，去优化 …`、`广播判定[entry|locked]`、`Hook 命中：…cancelAllNotificationsInt`、`Oplus unfreeze 调用成功`、`通行密钥解析器首次命中`、`Gboard query`。
 - **未覆盖**：上游的 FCM delivery window、`OplusDeviceIdleFix`（deep-sleep alarm/whitelist）、弱信号/夜间网络白名单尚未移植；这些是下一轮候选。
 
+## 修复：按上游做法挂 Binder 入口与 locked／traced，并去优化调用方（2026-12-24）
+
+- **触发需求**：用户指出「症状是全部无效」，并要求查上游而不是继续猜。
+- **上游读证**：`ByteJuno/fcmfix-coloros@09d7341ad8eff23429df4aa181931f1822f3de00`（ColorOS 16/17 的 fcmfix 分支）；`app/src/main/java/com/kooritea/fcmfix/xposed/BroadcastFix.java` 10,291 B 全文读；`app/src/main/java/com/kooritea/fcmfix/XposedMain.java` 3,378 B 全文读；`LibXposed/API` 的 `api/src/main/java/io/github/libxposed/api/XposedInterface.java` 第 508–518 行 `deoptimize(Executable)` 的说明。
+- **事实（上游与本仓的三处差异，都指向「装上了但不触发」）**：①上游注释写明「Android 16–17 / ColorOS 16–17 会在进入 `broadcastIntentLocked` 前校验并可能复制 Intent，在 locked 里加的 `FLAG_INCLUDE_STOPPED_PACKAGES` 会随复制丢掉」，因此它先挂 Binder 入口 `broadcastIntentWithFeature`；②它同时挂 `broadcastIntentLocked` 与 `broadcastIntentLockedTraced`（Android 15+ 把方法体搬进后者）；③它调用 `XposedBridge.deoptimize`，对 `broadcastIntentWithFeature`／`broadcastIntentInPackage`／`broadcastIntentLocked` 逐方法去优化，注释写明「AOT-compiled services.jar may inline the short broadcast wrappers into their callers, so hooks on those wrappers never run」。本仓此前只挂 `broadcastIntentLocked`（还要求带 `ProcessRecord`），从不挂入口、不挂 traced、不去优化——这与 256 版读数「七组 `已安装：`、却没有任何一条 `FCM 首次放行`／`keep notification`」一致。
+- **变更内容**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 改为两段式安装：`collectTargets(ENTRY_NAMES, "entry")` 收 `broadcastIntentWithFeature`／`broadcastIntent`，`collectTargets(LOCKED_NAMES, "locked")` 收 `broadcastIntentLocked`／`broadcastIntentLockedTraced`，两段都装；新增 `deoptimizeBroadcastCallers()`，按上游名单去优化并记录数量；`BroadcastTarget` 增加 `stage`，判定日志改为 `广播判定[entry|locked]：…`；`app/src/main/kotlin/sumicya/gself/HookRuntime.kt` 增加 `deoptimize(target)`（`api.deoptimize` 的非致命包装）；`app/src/main/kotlin/sumicya/gself/BroadcastPolicy.kt` 的 `BroadcastTarget` 同步加字段。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；单测与 APK 由 Actions 执行。
+- **分支**：`main`，基线 `9092efc`；提交 `c1118cb` 推送到 `arena/88cf3df2-gself`，Actions run `51566550126` 全绿，产物 `Gself-26.12.24.9.261`（artifact `17759387589`）。
+- **待真机复核**：`su -c "grep -ihE '广播 Hook|广播判定|FCM 首次放行|Hook 命中' /data/adb/lspd/log/modules_*.log | tail -30"`——应看到 `广播 Hook：entry=N，locked=M，去优化 K 个调用方`（K>0），收到推送时出现 `广播判定[entry]`／`[locked]` 与 `FCM 首次放行`。
+
+## 诊断：system_server 七组装上、Gboard 未被注入，推送判定改为可读（2026-12-24）
+
+- **触发需求**：用户贴出 256 版真机日志（`Gself-26.12.24.6.256`）。读数：system 进程 `注入：system（system_server=true）`，7 组 `已安装：`、1 组 `已跳过：Hans GMS 策略查询（当前 ROM 无 isGoogleRestricInfoOn(int)）`；GMS 与 `com.google.android.gms.unstable` 均注入并安装通行密钥组；**Gboard 一条 `注入：` 都没有**。
+- **事实**：安装链路正常，缺的是 Gboard 进程的注入——宿主若从未被注入，后面的「包入口」「Gboard …」日志一概不会出现，过去无法与「注入了但没匹配到」区分。FCM 侧同样缺证据：`广播判定` 这一层以前不存在，判成「忽略」时没有任何输出。
+- **变更内容**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 增加 `广播判定：<action> -> 放行 FCM／清除 Google 限制／忽略（target=…，uid=…）`，只对推送与 ColorOS 限制广播，按 `LogGate.kt` 的 `FirstN(20)` 每进程最多 20 行（不另造计数器）；`callerUid` 提到判定之前计算，避免为普通广播调用 `Binder.getCallingUid()`；`docs/probe.md` 的两条收集命令加入 `注入：`、`Hook 命中`、`广播判定`，并说明三者各自能证明什么。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；单测与 APK 由 Actions 执行。
+- **分支**：`main`，基线 `d2822fd`（含 `591e9cc` 的缓存与日志闸门重构）；提交 `3f4b3fb` 推送到 `arena/88cf3df2-gself`，Actions run `51564878322` 全绿，产物 `Gself-26.12.24.8.259`（artifact `17760080585`）。
+- **待真机复核**：打开 Gboard 后再抓 `注入：|包入口：|Hook 命中|广播判定`——①若出现 `注入：com.google.android.inputmethod.latin`，说明作用域正常、问题在 Hook 目标；②若始终没有，则是 LSPosed 作用域未勾选或 Gboard 进程未重启。
 ## 重构：合并重复缓存与日志闸门，补产物获取命令（2026-12-24）
 
 - **触发需求**：用户要求「重构并遵守规范」。按 §3「能复用就复用」与 §6「产物必须有一条当场可跑通的获取命令」逐项核对。

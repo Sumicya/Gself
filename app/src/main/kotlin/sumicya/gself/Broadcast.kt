@@ -9,54 +9,60 @@ private const val AMS = "com.android.server.am.ActivityManagerService"
 private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastController"
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
-// Android 16/17 在进入 broadcastIntentLocked 前会校验并可能克隆 Intent，flag 必须在 Binder 入口加；
-// Android 15+ 又把主体移到 broadcastIntentLockedTraced，所以三处都要挂，并反优化调用链。
-private val BROADCAST_ENTRY_METHODS = listOf("broadcastIntentWithFeature")
-private val BROADCAST_LOCKED_METHODS = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
-private val BROADCAST_CALLER_METHODS = setOf(
-    "broadcastIntentWithFeature", "broadcastIntentInPackage",
-    "broadcastIntentLocked", "broadcastIntentLockedTraced",
-)
-
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
+private const val BROADCAST_LOG_LIMIT = 20
+private val broadcastLog = FirstN(BROADCAST_LOG_LIMIT)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 
+// 上游 ByteJuno/fcmfix-coloros@09d7341（BroadcastFix.java）在 Android 16/17 上的做法：
+// 1) 先挂 Binder 入口 broadcastIntentWithFeature——Intent 进入 locked 前会被校验并可能被复制，
+//    只在 locked 里加的 FLAG_INCLUDE_STOPPED_PACKAGES 会随复制丢掉；
+// 2) locked 侧同时挂 broadcastIntentLocked 与 broadcastIntentLockedTraced（Android 15+ 把方法体搬进后者）；
+// 3) ColorOS 17 的 AOT services.jar 会把短包装方法内联进调用方，只挂不触发，必须先把调用方去优化。
+private val ENTRY_NAMES = listOf("broadcastIntentWithFeature", "broadcastIntent")
+private val LOCKED_NAMES = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
+private val CALLER_NAMES = setOf("broadcastIntentWithFeature", "broadcastIntentInPackage", "broadcastIntentLocked")
+
 internal fun HookRuntime.installBroadcastHooks() {
-    val targets = LinkedHashMap<Method, BroadcastTarget>()
+    val entry = collectTargets(ENTRY_NAMES, "entry")
+    val locked = collectTargets(LOCKED_NAMES, "locked")
+    requireBroadcastHookCount(entry.size + locked.size)
+    if (entry.isNotEmpty()) installBroadcastTargets(entry)
+    if (locked.isNotEmpty()) installBroadcastTargets(locked)
+    val deoptimized = deoptimizeBroadcastCallers()
+    bootLog(api, "广播 Hook：entry=${entry.size}，locked=${locked.size}，去优化 $deoptimized 个调用方")
+}
+
+private fun HookRuntime.collectTargets(
+    names: List<String>,
+    stage: String,
+): LinkedHashMap<Method, BroadcastTarget> {
+    val result = LinkedHashMap<Method, BroadcastTarget>()
     for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
         val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
-        for (name in BROADCAST_ENTRY_METHODS) collectBroadcastTargets(owner, name, targets)
+        for (name in names) {
+            val candidates = runCatchingNonFatal { methods(owner, name) }.getOrDefault(emptyList())
+            for (target in candidates) {
+                if (result.containsKey(target)) continue
+                val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
+                val processIndex = target.parameterTypes.indexOfFirst {
+                    it.name == PROCESS_RECORD
+                }.takeIf { it >= 0 }
+                result[target] = BroadcastTarget(intentIndex, processIndex, stage)
+            }
+        }
     }
-    for (className in listOf(BROADCAST_CONTROLLER, AMS)) {
-        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
-        for (name in BROADCAST_LOCKED_METHODS) collectBroadcastTargets(owner, name, targets)
-    }
-    requireBroadcastHookCount(targets.size)
-    installBroadcastTargets(targets)
-    val deoptimized = deoptimizeBroadcastCallers()
-    bootLog(api, "广播入口：${targets.size} 个方法（entry+locked/traced），反优化 $deoptimized 个")
+    return result
 }
 
-private fun HookRuntime.collectBroadcastTargets(
-    owner: Class<*>,
-    name: String,
-    out: LinkedHashMap<Method, BroadcastTarget>,
-) {
-    for (target in methods(owner, name)) {
-        val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
-        val processIndex = target.parameterTypes.indexOfFirst { it.name == PROCESS_RECORD }.takeIf { it >= 0 }
-        out.putIfAbsent(target, BroadcastTarget(intentIndex, processIndex))
-    }
-}
-
-// AOT 编译会把短包装方法内联进调用方，钩子永远不触发；只反优化广播链，别扩大到 Binder stub。
 private fun HookRuntime.deoptimizeBroadcastCallers(): Int {
     var count = 0
     for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
         val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
-        for (method in owner.declaredMethods) {
-            if (method.name in BROADCAST_CALLER_METHODS && api.deoptimize(method)) count++
+        val declared = runCatchingNonFatal { owner.declaredMethods.toList() }.getOrDefault(emptyList())
+        for (method in declared) {
+            if (method.name in CALLER_NAMES && deoptimize(method)) count++
         }
     }
     return count
@@ -71,18 +77,33 @@ private fun HookRuntime.installBroadcastTargets(
         val action = intent?.action
         val isPush = Push.isPush(action)
         val isRestriction = action == GOOGLE_RESTRICT_CHANGE_ACTION
+        val callerUid = if (isPush || isRestriction) {
+            broadcastCallerUid(chain.args, target) ?: -1
+        } else {
+            -1
+        }
         val decision = if (intent == null || (!isPush && !isRestriction)) {
             BroadcastDecision.Ignore
         } else {
-            val callerUid = broadcastCallerUid(chain.args, target)
             decideBroadcast(
                 action = action,
                 intentTarget = if (isPush) Push.targetOf(intent) else null,
-                callerUid = callerUid ?: -1,
+                callerUid = callerUid,
                 gmsAppId = if (isPush) PackageFacts.gmsAppId() else -1,
                 batteryUid = if (isRestriction) PackageFacts.batteryUid() else -1,
                 restrictEnabled = isRestriction && intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
             )
+        }
+
+        // 只看推送与 ColorOS 限制广播：每条最多 20 行，够判断「判成了什么」，
+        // 不必再靠猜是 Hook 没命中、uid 判据没过，还是目标包名为空。
+        if ((isPush || isRestriction) && broadcastLog.allow()) {
+            val verdict = when (decision) {
+                is BroadcastDecision.AllowFcm -> "放行 FCM"
+                BroadcastDecision.ClearGoogleRestriction -> "清除 Google 限制"
+                BroadcastDecision.Ignore -> "忽略"
+            }
+            bootLog(api, "广播判定[${target.stage}]：$action -> $verdict（target=${intent?.let(Push::targetOf)}，uid=$callerUid）")
         }
 
         if (decision == BroadcastDecision.Ignore) {

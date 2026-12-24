@@ -16,8 +16,10 @@ su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ## 2. 一次收集 Hook 安装结果
 
 ```sh
-su -c "grep -ihE 'Gself|已安装：|已跳过：|Hook 组失败|FCM 首次放行|keep notification|Gboard|通行密钥|unfreeze|Hans GMS' /data/adb/lspd/log/modules_*.log | tail -160"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播判定|FCM 首次放行|keep notification|Gboard|通行密钥|unfreeze|Hans GMS' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
+
+`注入：<进程名>` 说明模块被注入到哪个进程——宿主进程完全没有这一行时，后面的 Hook 日志一概不会出现（先查 LSPosed 作用域与宿主是否重启）。`Hook 命中：类#方法` 是 Hook 真正被调用过的证据；`广播判定：…` 记录每条推送被判成放行／忽略及原因。
 
 按功能核对：
 
@@ -125,7 +127,7 @@ su -c "grep -ih 'keep notification' /data/adb/lspd/log/modules_*.log | tail -30"
 如果某组安装记录缺失，把以下输出完整贴回：
 
 ```sh
-su -c "grep -ihE 'Gself|已安装：|已跳过：|Hook 组失败|FCM 首次放行|keep notification|Gboard|通行密钥' /data/adb/lspd/log/modules_*.log | tail -200"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播判定|FCM 首次放行|keep notification|Gboard|通行密钥' /data/adb/lspd/log/modules_*.log | tail -200"
 ```
 
 不要先清空 LSPosed 日志或改权限。日志文件由框架管理，直接读取即可。
