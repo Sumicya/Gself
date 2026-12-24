@@ -5,7 +5,7 @@ import android.content.Intent
 internal const val PROCESS_RECORD = "com.android.server.am.ProcessRecord"
 private const val BROADCAST_RECORD = "com.android.server.am.BroadcastRecord"
 
-internal data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?)
+internal data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?, val stage: String)
 
 internal sealed interface BroadcastDecision {
     data object Ignore : BroadcastDecision

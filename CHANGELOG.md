@@ -1,3 +1,13 @@
+## 修复：按上游做法挂 Binder 入口与 locked／traced，并去优化调用方（2026-12-24）
+
+- **触发需求**：用户指出「症状是全部无效」，并要求查上游而不是继续猜。
+- **上游读证**：`ByteJuno/fcmfix-coloros@09d7341ad8eff23429df4aa181931f1822f3de00`（ColorOS 16/17 的 fcmfix 分支）；`app/src/main/java/com/kooritea/fcmfix/xposed/BroadcastFix.java` 10,291 B 全文读；`app/src/main/java/com/kooritea/fcmfix/XposedMain.java` 3,378 B 全文读；`LibXposed/API` 的 `api/src/main/java/io/github/libxposed/api/XposedInterface.java` 第 508–518 行 `deoptimize(Executable)` 的说明。
+- **事实（上游与本仓的三处差异，都指向「装上了但不触发」）**：①上游注释写明「Android 16–17 / ColorOS 16–17 会在进入 `broadcastIntentLocked` 前校验并可能复制 Intent，在 locked 里加的 `FLAG_INCLUDE_STOPPED_PACKAGES` 会随复制丢掉」，因此它先挂 Binder 入口 `broadcastIntentWithFeature`；②它同时挂 `broadcastIntentLocked` 与 `broadcastIntentLockedTraced`（Android 15+ 把方法体搬进后者）；③它调用 `XposedBridge.deoptimize`，对 `broadcastIntentWithFeature`／`broadcastIntentInPackage`／`broadcastIntentLocked` 逐方法去优化，注释写明「AOT-compiled services.jar may inline the short broadcast wrappers into their callers, so hooks on those wrappers never run」。本仓此前只挂 `broadcastIntentLocked`（还要求带 `ProcessRecord`），从不挂入口、不挂 traced、不去优化——这与 256 版读数「七组 `已安装：`、却没有任何一条 `FCM 首次放行`／`keep notification`」一致。
+- **变更内容**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 改为两段式安装：`collectTargets(ENTRY_NAMES, "entry")` 收 `broadcastIntentWithFeature`／`broadcastIntent`，`collectTargets(LOCKED_NAMES, "locked")` 收 `broadcastIntentLocked`／`broadcastIntentLockedTraced`，两段都装；新增 `deoptimizeBroadcastCallers()`，按上游名单去优化并记录数量；`BroadcastTarget` 增加 `stage`，判定日志改为 `广播判定[entry|locked]：…`；`app/src/main/kotlin/sumicya/gself/HookRuntime.kt` 增加 `deoptimize(target)`（`api.deoptimize` 的非致命包装）；`app/src/main/kotlin/sumicya/gself/BroadcastPolicy.kt` 的 `BroadcastTarget` 同步加字段。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；单测与 APK 由 Actions 执行。
+- **分支**：`main`，基线 `9092efc`。
+- **待真机复核**：`su -c "grep -ihE '广播 Hook|广播判定|FCM 首次放行|Hook 命中' /data/adb/lspd/log/modules_*.log | tail -30"`——应看到 `广播 Hook：entry=N，locked=M，去优化 K 个调用方`（K>0），收到推送时出现 `广播判定[entry]`／`[locked]` 与 `FCM 首次放行`。
+
 ## 诊断：system_server 七组装上、Gboard 未被注入，推送判定改为可读（2026-12-24）
 
 - **触发需求**：用户贴出 256 版真机日志（`Gself-26.12.24.6.256`）。读数：system 进程 `注入：system（system_server=true）`，7 组 `已安装：`、1 组 `已跳过：Hans GMS 策略查询（当前 ROM 无 isGoogleRestricInfoOn(int)）`；GMS 与 `com.google.android.gms.unstable` 均注入并安装通行密钥组；**Gboard 一条 `注入：` 都没有**。

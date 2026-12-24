@@ -15,44 +15,57 @@ private val broadcastLog = FirstN(BROADCAST_LOG_LIMIT)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 
-internal fun HookRuntime.installBroadcastHooks() {
-    val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()
-    val controllerTargets = controller?.let {
-        findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
-    } ?: LinkedHashMap()
+// 上游 ByteJuno/fcmfix-coloros@09d7341（BroadcastFix.java）在 Android 16/17 上的做法：
+// 1) 先挂 Binder 入口 broadcastIntentWithFeature——Intent 进入 locked 前会被校验并可能被复制，
+//    只在 locked 里加的 FLAG_INCLUDE_STOPPED_PACKAGES 会随复制丢掉；
+// 2) locked 侧同时挂 broadcastIntentLocked 与 broadcastIntentLockedTraced（Android 15+ 把方法体搬进后者）；
+// 3) ColorOS 17 的 AOT services.jar 会把短包装方法内联进调用方，只挂不触发，必须先把调用方去优化。
+private val ENTRY_NAMES = listOf("broadcastIntentWithFeature", "broadcastIntent")
+private val LOCKED_NAMES = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
+private val CALLER_NAMES = setOf("broadcastIntentWithFeature", "broadcastIntentInPackage", "broadcastIntentLocked")
 
-    val selected = if (controllerTargets.isNotEmpty()) {
-        try {
-            installBroadcastTargets(controllerTargets)
-            "BroadcastController" to controllerTargets.size
-        } catch (error: Throwable) {
-            if (error is VirtualMachineError || error is ThreadDeath) throw error
-            bootError(api, "BroadcastController 挂载，回退 AMS", error)
-            installAmsFallback()
-        }
-    } else {
-        installAmsFallback()
-    }
-    bootLog(api, "广播入口：${selected.first}，已挂载 ${selected.second} 个方法")
+internal fun HookRuntime.installBroadcastHooks() {
+    val entry = collectTargets(ENTRY_NAMES, "entry")
+    val locked = collectTargets(LOCKED_NAMES, "locked")
+    requireBroadcastHookCount(entry.size + locked.size)
+    if (entry.isNotEmpty()) installBroadcastTargets(entry)
+    if (locked.isNotEmpty()) installBroadcastTargets(locked)
+    val deoptimized = deoptimizeBroadcastCallers()
+    bootLog(api, "广播 Hook：entry=${entry.size}，locked=${locked.size}，去优化 $deoptimized 个调用方")
 }
 
-private fun HookRuntime.installAmsFallback(): Pair<String, Int> {
-    val ams = type(AMS)
-    val publicTargets = findBroadcastTargets(
-        methods(ams, "broadcastIntent") + methods(ams, "broadcastIntentWithFeature"),
-        requireProcessRecord = false,
-    )
-    val fallback = if (publicTargets.isNotEmpty()) {
-        "AMS Binder" to publicTargets
-    } else {
-        "AMS locked fallback" to findBroadcastTargets(
-            methods(ams, "broadcastIntentLocked"),
-            requireProcessRecord = true,
-        )
+private fun HookRuntime.collectTargets(
+    names: List<String>,
+    stage: String,
+): LinkedHashMap<Method, BroadcastTarget> {
+    val result = LinkedHashMap<Method, BroadcastTarget>()
+    for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
+        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
+        for (name in names) {
+            val candidates = runCatchingNonFatal { methods(owner, name) }.getOrDefault(emptyList())
+            for (target in candidates) {
+                if (result.containsKey(target)) continue
+                val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
+                val processIndex = target.parameterTypes.indexOfFirst {
+                    it.name == PROCESS_RECORD
+                }.takeIf { it >= 0 }
+                result[target] = BroadcastTarget(intentIndex, processIndex, stage)
+            }
+        }
     }
-    requireBroadcastHookCount(fallback.second.size)
-    installBroadcastTargets(fallback.second)
-    return fallback.first to fallback.second.size
+    return result
+}
+
+private fun HookRuntime.deoptimizeBroadcastCallers(): Int {
+    var count = 0
+    for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
+        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
+        val declared = runCatchingNonFatal { owner.declaredMethods.toList() }.getOrDefault(emptyList())
+        for (method in declared) {
+            if (method.name in CALLER_NAMES && deoptimize(method)) count++
+        }
+    }
+    return count
 }
 
 private fun HookRuntime.installBroadcastTargets(
@@ -94,7 +107,7 @@ private fun HookRuntime.installBroadcastTargets(
                 BroadcastDecision.ClearGoogleRestriction -> "清除 Google 限制"
                 BroadcastDecision.Ignore -> "忽略"
             }
-            bootLog(api, "广播判定：$action -> $verdict（target=${intent?.let(Push::targetOf)}，uid=$callerUid）")
+            bootLog(api, "广播判定[${target.stage}]：$action -> $verdict（target=${intent?.let(Push::targetOf)}，uid=$callerUid）")
         }
 
         if (decision == BroadcastDecision.Ignore) {
@@ -130,20 +143,4 @@ private fun HookRuntime.installBroadcastTargets(
             }
         }
     }
-}
-
-private fun HookRuntime.findBroadcastTargets(
-    candidates: List<Method>,
-    requireProcessRecord: Boolean,
-): LinkedHashMap<Method, BroadcastTarget> {
-    val result = LinkedHashMap<Method, BroadcastTarget>()
-    for (target in candidates) {
-        val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
-        val processIndex = target.parameterTypes.indexOfFirst {
-            it.name == PROCESS_RECORD
-        }.takeIf { it >= 0 }
-        if (requireProcessRecord && processIndex == null) continue
-        result[target] = BroadcastTarget(intentIndex, processIndex)
-    }
-    return result
 }
