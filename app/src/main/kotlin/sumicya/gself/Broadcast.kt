@@ -10,6 +10,8 @@ private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastControl
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
+private const val BROADCAST_LOG_LIMIT = 20
+private val broadcastLog = FirstN(BROADCAST_LOG_LIMIT)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 
@@ -62,22 +64,37 @@ private fun HookRuntime.installBroadcastTargets(
         val action = intent?.action
         val isPush = Push.isPush(action)
         val isRestriction = action == GOOGLE_RESTRICT_CHANGE_ACTION
-        val decision = if (intent == null || (!isPush && !isRestriction)) {
-            BroadcastDecision.Ignore
-        } else {
-            val callerUid = if (target.processIndex != null) {
-                chain.args.getOrNull(target.processIndex)?.let { intValue(it, "uid") }
+        val callerUid = if (isPush || isRestriction) {
+            if (target.processIndex != null) {
+                chain.args.getOrNull(target.processIndex)?.let { intValue(it, "uid") } ?: -1
             } else {
                 Binder.getCallingUid()
             }
+        } else {
+            -1
+        }
+        val decision = if (intent == null || (!isPush && !isRestriction)) {
+            BroadcastDecision.Ignore
+        } else {
             decideBroadcast(
                 action = action,
                 intentTarget = if (isPush) Push.targetOf(intent) else null,
-                callerUid = callerUid ?: -1,
+                callerUid = callerUid,
                 gmsAppId = if (isPush) PackageFacts.gmsAppId() else -1,
                 batteryUid = if (isRestriction) PackageFacts.batteryUid() else -1,
                 restrictEnabled = isRestriction && intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
             )
+        }
+
+        // 只看推送与 ColorOS 限制广播：每条最多 20 行，够判断「判成了什么」，
+        // 不必再靠猜是 Hook 没命中、uid 判据没过，还是目标包名为空。
+        if ((isPush || isRestriction) && broadcastLog.allow()) {
+            val verdict = when (decision) {
+                is BroadcastDecision.AllowFcm -> "放行 FCM"
+                BroadcastDecision.ClearGoogleRestriction -> "清除 Google 限制"
+                BroadcastDecision.Ignore -> "忽略"
+            }
+            bootLog(api, "广播判定：$action -> $verdict（target=${intent?.let(Push::targetOf)}，uid=$callerUid）")
         }
 
         if (decision == BroadcastDecision.Ignore) {
