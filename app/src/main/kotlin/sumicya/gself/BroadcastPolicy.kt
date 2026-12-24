@@ -30,16 +30,13 @@ internal fun decideBroadcast(
     return BroadcastDecision.Ignore
 }
 
-internal fun <T : Any> claimActiveIntent(active: MutableMap<T, Boolean>, intent: T): Boolean =
-    synchronized(active) {
-        if (active.containsKey(intent)) false else {
-            active[intent] = true
-            true
-        }
-    }
+// 同一次广播的重入保护必须按对象身份：Intent.equals 忽略 extras 与 flags，
+// 用 equals 判重会把两条并发到达、只差 extras 的推送当成同一条，后一条就丢了。
+internal fun <T : Any> claimActiveIntent(active: WeakIdentityMap<T, Boolean>, intent: T): Boolean =
+    active.put(intent, true) == null
 
-internal fun <T : Any> releaseActiveIntent(active: MutableMap<T, Boolean>, intent: T) {
-    synchronized(active) { active.remove(intent) }
+internal fun <T : Any> releaseActiveIntent(active: WeakIdentityMap<T, Boolean>, intent: T) {
+    active.remove(intent)
 }
 
 internal fun requireBroadcastHookCount(count: Int): Int {

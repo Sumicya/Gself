@@ -38,6 +38,12 @@ internal class WeakIdentityMap<K : Any, V> {
         return entries.put(Key(key, queue), value)
     }
 
+    @Synchronized
+    fun remove(key: K): V? {
+        expungeStaleEntries()
+        return entries.remove(Key(key, null))
+    }
+
     private fun expungeStaleEntries() {
         while (true) {
             @Suppress("UNCHECKED_CAST")

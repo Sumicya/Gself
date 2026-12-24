@@ -3,7 +3,6 @@ package sumicya.gself
 import android.content.Intent
 import android.os.Binder
 import java.lang.reflect.Method
-import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AMS = "com.android.server.am.ActivityManagerService"
@@ -12,7 +11,7 @@ private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
-private val activeIntents = WeakHashMap<Intent, Boolean>()
+private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 
 internal fun HookRuntime.installBroadcastHooks() {
     val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()

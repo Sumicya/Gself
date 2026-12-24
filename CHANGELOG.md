@@ -1,3 +1,13 @@
+## 修复：并发到达的 FCM 推送被判成同一条而丢掉（2026-12-24）
+
+- **触发需求**：本轮自查（用户未点名这一处）。查 system_server 广播路径的重入保护。
+- **事实**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 的 `activeIntents` 是 `java.util.WeakHashMap<Intent, Boolean>`，`claimActiveIntent`（`BroadcastPolicy.kt`）用 `containsKey`／`put` 判重，走的是 `Intent.equals`。Android 文档写明 `Intent.equals` 比较 action／data／type／package／component／categories，**不比较 extras 与 flags**：两条只差 extras 的 FCM 推送只要有一次进入并发窗口，就会被判成同一条，第二条拿到 `first=false`，于是不解除 Oplus 冻结、不补 `FLAG_INCLUDE_STOPPED_PACKAGES`，直接 `chain.proceed()`——静默丢推送。仓里本来就有 `app/src/main/kotlin/sumicya/gself/WeakIdentityMap.kt`，注释写着「WeakHashMap uses equals/hashCode, which is incorrect when metadata belongs to one particular runtime object」，广播这条路径却没用它。
+- **四问**：顶尖实践还会补什么：凡是「一次调用一条元数据」的临时表都必须按对象身份索引，且要有能区分真假的反例测试；原始材料：`Broadcast.kt`、`BroadcastPolicy.kt`、`WeakIdentityMap.kt` 及其测试、`Intent.equals` 的文档语义；方法：把重入表换成身份弱映射，并补一条「两个 equals 相等但不同实例」的断言；外部判据：python 门禁、CI 单测。
+- **变更内容**：`WeakIdentityMap.kt` 增加 `remove`；`BroadcastPolicy.kt` 的 `claimActiveIntent`／`releaseActiveIntent` 改收 `WeakIdentityMap<T, Boolean>`，认领用 `put(...) == null`、释放用 `remove`；`Broadcast.kt` 的 `activeIntents` 改为 `WeakIdentityMap<Intent, Boolean>`；`app/src/test/kotlin/sumicya/gself/PushWakeTest.kt` 改用 `WeakIdentityMap`，新增 `equalButDistinctIntentsAreClaimedSeparately`（旧实现下第二条认领必为 `false`，能区分真假）。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；单测与 APK 由 Actions 执行（沙箱无 Maven 网络）。
+- **分支**：`main`，基线 `be0651a`。
+- **待真机复核**：`su -c "grep -ihE 'FCM 首次放行|FCM wake' /data/adb/lspd/log/modules_*.log | tail -20"`，连续收多条推送时应每条各有一行，而不是只出现一次。
+
 ## 复核：撤回 12-23／12-24 引入的三处猜测（2026-12-24）
 
 - **触发需求**：用户指出 openhands 在乱改，「FCM 的修复应该用之前的命名」，要求全部质疑。逐条复核 `4d65bc9`→`77dd304` 之间的九个提交（`a31e0d3`、`5e60862`、`c4cd46d`、`cfb0d6e`、`0817a4c`、`d184f7e`、`f0d62d1`、`048ec0f`、`b1e7612`）。
