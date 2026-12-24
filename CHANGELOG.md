@@ -6,7 +6,7 @@
 - **本仓缺口**：`XposedMain.kt` 用 `onPackageLoaded` + `defaultClassLoader`；`NotifPolicy.kt` 只认 `REASON_PACKAGE_CHANGED`；`OplusHooks.kt` 只覆盖 5 个方法且只认单一包名。
 - **变更**：`XposedMain.kt` 改 `onPackageReady` + `classLoader` + `isFirstPackage`；`NotifPolicy.kt` 增加 10020/10021；`OplusHooks.kt` 增加上述方法、Hans 决策、CpnProxy/Hans job 与三类包名候选；`Broadcast.kt` 在已推送的 entry+locked/traced 基础上，把 callerUid 改为优先取 `ProcessRecord`/`BroadcastRecord`（traced 在 handler 线程执行，`Binder.getCallingUid()` 已不是发送方）；`BroadcastPolicy.kt` 暴露 `BROADCAST_RECORD` 常量。
 - **验收**：`py_compile`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 95,936／150,000、dex 73,888／100,000、原生 0、条目 13）。合并后主码 1,812 行、测试 1,110 行。
-- **分支**：`main`，基线 `d2822fd`；广播修复由远端 `c1118cb` 先到，本仓 `8c26fdd` 与 `0a8a8b4` 合并后推送 `origin/main`，Actions 结果见本轮最终汇报。
+- **分支**：`main`，基线 `d2822fd`；广播修复由远端 `c1118cb` 先到，本仓 `8c26fdd` 与 `0a8a8b4` 合并为 `e398ffd` 推送 `origin/main`；Actions run `51569901540` 全绿，产物 `Gself-26.12.24.10.263`（artifact `17761069918`）。
 - **待真机复核**：重点看 `广播 Hook：entry=…，locked=…，去优化 …`、`广播判定[entry|locked]`、`Hook 命中：…cancelAllNotificationsInt`、`Oplus unfreeze 调用成功`、`通行密钥解析器首次命中`、`Gboard query`。
 - **未覆盖**：上游的 FCM delivery window、`OplusDeviceIdleFix`（deep-sleep alarm/whitelist）、弱信号/夜间网络白名单尚未移植；这些是下一轮候选。
 
