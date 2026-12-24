@@ -1,3 +1,18 @@
+## 纠正：恢复 250 版被撤回的模块功能（2026-12-24）
+
+- **触发需求**：用户指出「重构自己功能都没了」，要求查历史，不要等他催。
+- **事实**：
+  - `git diff 77dd304 HEAD` 显示 250 版到当前 HEAD 丢了四处：`HookRuntime.kt` 的 `retainedHooks`、`Passkey.kt` 的 `passkeyClassResolvers`、`Gboard.kt` 的 `installGboardLayoutProbe` 与 `HookPlan.kt` 的「Gboard 剪贴板布局」组、`PackageFacts.kt` 的 `FCM_FIX_PACKAGES`／`hasFcmFix` 与 `XposedMain.kt` 的检测日志。
+  - 这些是 `c6cfb37`（arena 分支的「复核」提交）撤掉的，不是 `591e9cc`；`git diff 3417888 591e9cc` 只改了 `Gboard.kt`、`LogGate.kt`、`PackageFacts.kt`、两个测试和 `README.md`，没有这四处。
+  - `c6cfb37` 的理由「三个 FCM 包名是凭空引入」不成立：`Xposed-Modules-Repo/com.kooritea.fcmfix`、`.../io.github.artifical0.fcmfix.coloros`、`.../io.github.zopulus.ffc` 都能在 GitHub 检索到。
+  - `retainedHooks` 被撤的依据是「框架自己持有句柄」；API 文档只说明 `HotReloadedParam` 能拿到旧句柄，没有承诺安装后不回收。模块自己留强引用更稳。
+  - `passkeyClassResolvers` 只在 `error` 标签下启用；250 版真机日志正是 `DEX 候选：error=1`、`解析器：odh#a`，撤掉后只剩单方法，GMS 若调用同类另一方法就解不了。
+  - `installGboardLayoutProbe` 是诊断探针，找不到 `ainc` 时会自己跳过，不影响查询／配置／UI 三组。
+- **变更内容**：`HookRuntime.kt` 恢复 `retainedHooks` 并在 `hook()` 里强引用句柄；`Passkey.kt` 恢复 `error` 标签下的同类候选；`Gboard.kt` 恢复 `installGboardLayoutProbe`（用 `FirstN(60)` 限流）；`HookPlan.kt` 恢复「Gboard 剪贴板布局」组与 8 组注释；`PackageFacts.kt` 恢复 `FCM_FIX_PACKAGES`／`hasFcmFix`；`XposedMain.kt` 恢复检测日志；`HookPlanTest.kt` 回到 Gboard 4 组。
+- **验收**：`python3 -m py_compile tools/*.py`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 98,704／150,000、dex 76,656／100,000、原生 0、条目 13）。主码 1,812→1,887（+75），测试 1,110（不变）。
+- **分支**：`main`，基线 `5f54422`；`arena/88cf3df2-gself` 在 `c128f35`，同样基于 `c6cfb37`，main 验收后快进到 main；Actions 结果见本轮最终汇报。
+- **待真机复核**：`grep -ihE '另有 FCM 修复模块|通行密钥候选方法|通行密钥解析器首次命中|Gboard layout|Hook 命中|广播 Hook|FCM 首次放行' /data/adb/lspd/log/modules_*.log | tail -40`——重点看 `通行密钥候选方法：N 个`（N≥1）与 `通行密钥解析器首次命中` 是否出现。
+
 ## 修复：按上游补 onPackageReady 与 ColorOS 判据（2026-12-24）
 
 - **触发**：用户报告 250 版「全部无效」，并指出此前没有查上游。

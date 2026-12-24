@@ -5,11 +5,15 @@ import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
 }
+
+// HookRuntime 只是每次安装时的局部对象；句柄若只挂在它身上，安装函数返回后可能被回收。
+private val retainedHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
 
 internal class HookSkipped(val reason: String) : RuntimeException(reason)
 
@@ -72,7 +76,7 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
 
     fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle {
         val key = "${target.declaringClass.name}#${target.name}"
-        return api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+        val handle = api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept { chain ->
                 val hit = hookHits.getOrPut(key) { AtomicInteger() }.incrementAndGet()
                 if (hit == 1) bootLog(api, "Hook 命中：$key")
@@ -83,6 +87,9 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
                     throw error
                 }
             }
+        // 不依赖框架是否长期持有；模块自己留一份强引用，代价只是每进程几十个对象。
+        retainedHooks += handle
+        return handle
     }
 
     // 上游 ByteJuno/fcmfix-coloros 的做法：ColorOS 的 AOT services.jar 会把短包装方法内联进调用方，
@@ -99,7 +106,7 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     }
 }
 
-// 框架持有已安装的 Hook；句柄只用于安装异常时整组回滚，成功后即可丢弃。
+// 句柄由 retainedHooks 长期持有；HookBatch 只负责安装异常时整组回滚。
 internal class HookBatch(private val runtime: HookRuntime) {
     private val installed = ArrayList<XposedInterface.HookHandle>()
 
