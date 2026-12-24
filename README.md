@@ -8,15 +8,15 @@ Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 
 
 ## 从哪下
 
-本仓不发 Release、不打 tag。APK 由 GitHub Actions 构建，产物保留 5 天：[打开 Gself Actions](https://github.com/Sumicya/Gself/actions)。
+本仓不发 Release、不打 tag；APK 由 GitHub Actions 构建，产物保留 5 天。任意目录执行下条命令取最新产物的 run-id 与名称，再 `gh run download <run-id> -n <产物名>` 解压得到 APK；也可[打开 Gself Actions](https://github.com/Sumicya/Gself/actions) 手动下载：
 
-打开最近一次成功运行，在页面底部的 Artifacts 下载 `Gself-<版本>.zip`，解压得到 APK。
+```sh
+gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0] | "\(.workflow_run.id)\t\(.name)"'
+```
 
 ## 怎么装
 
-前提：Android 16+、Root、LSPosed（libxposed API 101+）。
-
-在 LSPosed 中启用 Gself，确认三个作用域已勾选，然后重启设备；安装命令与验收步骤见 [docs/probe.md](docs/probe.md)。
+前提：Android 16+、Root、LSPosed（libxposed API 101+）。在 LSPosed 中启用 Gself，确认三个作用域已勾选，然后重启设备；安装命令与验收步骤见 [docs/probe.md](docs/probe.md)。
 
 ## 怎么删
 

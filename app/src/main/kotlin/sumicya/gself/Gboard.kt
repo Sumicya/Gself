@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.Bundle
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val CLIPBOARD_PROVIDER =
     "com.google.android.apps.inputmethod.libs.clipboard.ClipboardContentProvider"
@@ -19,11 +18,13 @@ private val CLIPBOARD_FLAGS = setOf(
     "enable_clipboard_entity_extraction",
     "enable_clipboard_query_refactoring",
 )
-private val gboardQueryLog = AtomicInteger()
-private val gboardRewriteLog = AtomicInteger()
-private val gboardCursorLog = AtomicInteger()
-private val gboardUiLog = AtomicInteger()
-private val gboardConfigLog = AtomicInteger()
+private const val GBOARD_LOG_LIMIT = 8
+private const val GBOARD_UI_LOG_LIMIT = 40
+private val gboardQueryLog = FirstN(GBOARD_LOG_LIMIT)
+private val gboardRewriteLog = FirstN(GBOARD_LOG_LIMIT)
+private val gboardCursorLog = FirstN(GBOARD_LOG_LIMIT)
+private val gboardUiLog = FirstN(GBOARD_UI_LOG_LIMIT)
+private val gboardConfigLog = FirstN(GBOARD_LOG_LIMIT)
 
 internal fun HookRuntime.installGboardQuery() {
     val provider = type(CLIPBOARD_PROVIDER)
@@ -31,8 +32,9 @@ internal fun HookRuntime.installGboardQuery() {
     check(targets.isNotEmpty()) { "Gboard ClipboardContentProvider 可识别的 query 重载为空" }
     hookAll(targets) { executable, chain ->
         val method = executable as Method
-        val source = if (method.parameterTypes.size == 4) "bundle" else "${method.parameterTypes.size}"
-        val rewritten = if (method.parameterTypes.size == 4) {
+        val bundlePath = method.parameterTypes.size == 4
+        val source = if (bundlePath) "bundle" else "${method.parameterTypes.size}"
+        val rewritten = if (bundlePath) {
             val bundle = chain.args.getOrNull(2) as? Bundle
             logGboardQuery(
                 "bundle",
@@ -52,7 +54,7 @@ internal fun HookRuntime.installGboardQuery() {
             )
             rewriteClipboardQueryArgs(chain.args)
         }
-        if (rewritten != null && method.parameterTypes.size != 4) {
+        if (rewritten != null && !bundlePath) {
             logGboardRewrite(source, rewritten)
         }
         val result = if (rewritten == null) chain.proceed() else chain.proceed(rewritten)
@@ -102,17 +104,17 @@ private fun HookRuntime.logGboardQuery(
     sortOrder: String?,
     limit: String?,
 ) {
-    if (gboardQueryLog.incrementAndGet() > 8) return
+    if (!gboardQueryLog.allow()) return
     bootLog(api, "Gboard query[$source]：selection=$selection；sortOrder=$sortOrder；limit=$limit")
 }
 
 private fun HookRuntime.logGboardRewrite(source: String, args: Array<Any?>) {
-    if (gboardRewriteLog.incrementAndGet() > 8) return
+    if (!gboardRewriteLog.allow()) return
     bootLog(api, "Gboard rewrite[$source]：selection=${args.getOrNull(2)}；sortOrder=${args.getOrNull(4)}")
 }
 
 private fun HookRuntime.logGboardCursor(source: String, cursor: Cursor) {
-    if (gboardCursorLog.incrementAndGet() > 8) return
+    if (!gboardCursorLog.allow()) return
     bootLog(api, "Gboard cursor[$source]：count=${cursor.count}")
 }
 
@@ -131,10 +133,8 @@ internal fun HookRuntime.installGboardUiProbe(apkPaths: List<String>) {
             if (!Modifier.isAbstract(target.modifiers)) {
                 hook(target) { chain ->
                     val count = chain.proceed()
-                    if (count is Int) {
-                        if (gboardUiLog.incrementAndGet() <= 40) {
-                            bootLog(api, "Gboard UI[${ref.className}#${ref.methodName}]：count=$count")
-                        }
+                    if (count is Int && gboardUiLog.allow()) {
+                        bootLog(api, "Gboard UI[${ref.className}#${ref.methodName}]：count=$count")
                     }
                     count
                 }
@@ -159,7 +159,7 @@ internal fun HookRuntime.installGboardConfig(apkPaths: List<String>) {
     hook(target) { chain ->
         val flag = chain.thisObject?.let { flagField.get(it) as? String }
         val result = chain.proceed()
-        if (flag != null && flag in CLIPBOARD_FLAGS && gboardConfigLog.incrementAndGet() <= 8) {
+        if (flag != null && flag in CLIPBOARD_FLAGS && gboardConfigLog.allow()) {
             bootLog(api, "Gboard config：$flag -> $result")
         }
         result

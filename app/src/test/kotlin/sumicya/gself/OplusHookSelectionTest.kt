@@ -3,7 +3,6 @@ package sumicya.gself
 import android.os.WorkSource
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -58,38 +57,6 @@ class OplusHookSelectionTest {
         val method = FourArgumentTarget::class.java.declaredMethods.single()
         assertNull(selectUnfreezeMethod(arrayOf(method, method), WorkSource::class.java))
     }
-    @Test
-    fun cachesMissingBatteryPackageUntilInvalidated() {
-        val cache = AtomicReference<Boolean?>()
-        var lookups = 0
-        val lookup = {
-            lookups++
-            false
-        }
-
-        assertEquals(false, cachedBatterySwitchUnavailable(cache, lookup))
-        assertEquals(false, cachedBatterySwitchUnavailable(cache, lookup))
-        assertEquals(1, lookups)
-
-        cache.set(null)
-        assertEquals(false, cachedBatterySwitchUnavailable(cache, lookup))
-        assertEquals(2, lookups)
-    }
-
-    @Test
-    fun doesNotCacheTransientBatteryLookupFailure() {
-        val cache = AtomicReference<Boolean?>()
-        var lookups = 0
-        val lookup = {
-            lookups++
-            if (lookups == 1) null else true
-        }
-
-        assertNull(cachedBatterySwitchUnavailable(cache, lookup))
-        assertEquals(true, cachedBatterySwitchUnavailable(cache, lookup))
-        assertEquals(2, lookups)
-    }
-
     @Test
     fun cachesMissingPackageUidUntilInvalidated() {
         val cache = ConcurrentHashMap<String, Int>()

@@ -12,6 +12,13 @@ internal fun wakeLogAllowed(n: Int, now: Long, last: Long, limit: Int, intervalM
 
 internal fun shouldAdvanceGate(n: Int, limit: Int): Boolean = n > limit
 
+// 只放行前 limit 条：诊断日志用于确认真实调用，不需要持续刷屏。
+internal class FirstN(private val limit: Int) {
+    private val count = AtomicInteger()
+
+    fun allow(): Boolean = count.incrementAndGet() <= limit
+}
+
 internal class LogGate(
     private val limit: Int,
     private val intervalMs: Long,

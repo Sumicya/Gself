@@ -15,14 +15,14 @@ private val googlePackages = listOf(
 internal object PackageFacts {
     private val contextRef = AtomicReference<Context?>()
     private val uidCache = ConcurrentHashMap<String, Int>()
-    private val googleAppIdsCache = AtomicReference<Set<Int>?>()
-    private val batterySwitchCache = AtomicReference<Boolean?>()
-    private val gmsAppIdCache = CachedInt { packageUid(GMS)?.rem(ANDROID_USER_RANGE) }
-    private val batteryUidCache = CachedInt { packageUid(BATTERY_PACKAGE) }
+    private val googleAppIdsCache = Cached { resolveGoogleAppIds().takeIf { it.isNotEmpty() } }
+    private val batterySwitchCache = Cached { resolveBatterySwitch() }
+    private val gmsAppIdCache = Cached { packageUid(GMS)?.rem(ANDROID_USER_RANGE) }
+    private val batteryUidCache = Cached { packageUid(BATTERY_PACKAGE) }
 
-    fun gmsAppId(): Int = gmsAppIdCache.get()
+    fun gmsAppId(): Int = gmsAppIdCache.get() ?: -1
 
-    fun batteryUid(): Int = batteryUidCache.get()
+    fun batteryUid(): Int = batteryUidCache.get() ?: -1
 
     fun packageUid(packageName: String): Int? = cachedPackageUid(uidCache, packageName) {
         val context = systemContext() ?: return@cachedPackageUid null
@@ -41,24 +41,22 @@ internal object PackageFacts {
         if (packageName == GMS) gmsAppIdCache.invalidate()
         if (packageName == BATTERY_PACKAGE) {
             batteryUidCache.invalidate()
-            batterySwitchCache.set(null)
+            batterySwitchCache.invalidate()
         }
-        if (packageName in googlePackages) googleAppIdsCache.set(null)
+        if (packageName in googlePackages) googleAppIdsCache.invalidate()
     }
 
-    fun googleAppIds(): Set<Int> {
-        googleAppIdsCache.get()?.let { return it }
-        val resolved = googlePackages.mapNotNull { packageName ->
-            packageUid(packageName)?.takeIf { it >= 0 }?.rem(ANDROID_USER_RANGE)
-        }.toSet()
-        if (resolved.isNotEmpty()) googleAppIdsCache.compareAndSet(null, resolved)
-        return googleAppIdsCache.get() ?: resolved
-    }
+    fun googleAppIds(): Set<Int> = googleAppIdsCache.get() ?: emptySet()
 
-    fun batterySwitchesUnavailable(): Boolean {
-        batterySwitchCache.get()?.let { return it }
-        val context = systemContext() ?: return false
-        val value = try {
+    fun batterySwitchesUnavailable(): Boolean = batterySwitchCache.get() ?: false
+
+    private fun resolveGoogleAppIds(): Set<Int> = googlePackages.mapNotNull { packageName ->
+        packageUid(packageName)?.takeIf { it >= 0 }?.rem(ANDROID_USER_RANGE)
+    }.toSet()
+
+    private fun resolveBatterySwitch(): Boolean? {
+        val context = systemContext() ?: return null
+        return try {
             val info = context.packageManager.getApplicationInfo(
                 BATTERY_PACKAGE, PackageManager.GET_META_DATA,
             )
@@ -66,9 +64,8 @@ internal object PackageFacts {
         } catch (_: PackageManager.NameNotFoundException) {
             false
         } catch (_: RuntimeException) {
-            return false
+            null
         }
-        return cachedBatterySwitchUnavailable(batterySwitchCache) { value } ?: false
     }
 
     private fun systemContext(): Context? {
@@ -83,29 +80,20 @@ internal object PackageFacts {
     }
 }
 
-internal class CachedInt(private val lookup: () -> Int?) {
-    @Volatile private var value = -1
+// 只缓存成功解析的非空值；null 表示这次查不到，下次重新查，避免把瞬时失败写死。
+internal class Cached<T : Any>(private val lookup: () -> T?) {
+    @Volatile private var value: T? = null
 
-    fun get(): Int {
-        if (value >= 0) return value
-        val resolved = lookup() ?: return -1
+    fun get(): T? {
+        value?.let { return it }
+        val resolved = lookup() ?: return null
         value = resolved
         return resolved
     }
 
     fun invalidate() {
-        value = -1
+        value = null
     }
-}
-
-internal fun cachedBatterySwitchUnavailable(
-    cache: AtomicReference<Boolean?>,
-    lookup: () -> Boolean?,
-): Boolean? {
-    cache.get()?.let { return it }
-    val resolved = lookup() ?: return null
-    cache.compareAndSet(null, resolved)
-    return cache.get() ?: resolved
 }
 
 internal fun cachedPackageUid(
