@@ -1,3 +1,15 @@
+## 修复：按上游补 Android 16/17 广播入口与 ColorOS 判据（2026-12-24）
+
+- **触发**：用户报告 250 版「全部无效」，并指出此前没有查上游。
+- **更正**：12-24 诊断条把 `com.kooritea.fcmfix`、`io.github.artifical0.fcmfix.coloros` 判为「凭空引入」不成立。GitHub 全站检索到 `Xposed-Modules-Repo/com.kooritea.fcmfix`（38★）与 `Xposed-Modules-Repo/io.github.artifical0.fcmfix.coloros`（8★）；上游仓库为 `kooritea/fcmfix`、`ByteJuno/fcmfix-coloros`、`yangFenTuoZi/GooglePasswordManagerUnlock`、`chenyue404/GboardHook`。旧条保留，本条更正。
+- **上游事实**：`ByteJuno/fcmfix-coloros` 的 `BroadcastFix.java` 同时挂 `broadcastIntentWithFeature`（Binder 入口，防 Intent 被克隆后丢 flag）与 `broadcastIntentLockedTraced`，并调用 `deoptimizeBroadcastCallers()` 反优化 AOT 内联；`KeepNotification.java` 保留 `REASON_PACKAGE_CHANGED` 与 `10020/10021`；`OplusStartupFix.java` 挂 `shouldPreventSendReceiver(Real)`、`isAllowStartFromBindService`、`isAllowStartFromStartService`、`validStartProcessFromBroadcast`、`isAppClassifyRestricted`；`OplusGoogleServiceFix.java` 挂 `isSysRestrictionCpn`、`isGmsRestricted`、`isGoogleRestricInfoOn`；`OplusProxyFix.java` 挂 `checkJobIfRestricted`、`enqueueProxyBroadcastLocked` 与三类包名；`XposedMain.java` 用 `onPackageReady` + `getClassLoader()`。
+- **本仓缺口**：`Broadcast.kt` 只挂 `broadcastIntentLocked`，没有入口/traced/反优化；`XposedMain.kt` 用 `onPackageLoaded` + `defaultClassLoader`；`NotifPolicy.kt` 只认 `REASON_PACKAGE_CHANGED`；`OplusHooks.kt` 只覆盖 5 个方法且只认单一包名。
+- **变更**：`Broadcast.kt` 收集 `broadcastIntentWithFeature` + `broadcastIntentLocked` + `broadcastIntentLockedTraced`，按 `ProcessRecord`/`BroadcastRecord` 取 callerUid，调用 `api.deoptimize` 反优化广播链；`XposedMain.kt` 改 `onPackageReady` + `classLoader` + `isFirstPackage`；`NotifPolicy.kt` 增加 10020/10021；`OplusHooks.kt` 增加上述方法、Hans 决策、CpnProxy/Hans job 与三类包名候选；`BroadcastPolicy.kt` 暴露 `BROADCAST_RECORD` 常量。
+- **验收**：`py_compile`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）、`git diff --check` 通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 93,740／150,000、dex 71,692／100,000、原生 0、条目 13）。改后主码 1,786 行、测试 1,110 行；相对上一轮 1,680／1,108 增加 106／2 行。
+- **分支**：`main`，基线 `d2822fd`；提交 `8c26fdd`，连同本条文档提交推送 `origin/main`；Actions 结果见本轮最终汇报。
+- **待真机复核**：重点看 `广播入口：…反优化 N 个`、`Hook 命中：…broadcastIntentWithFeature`、`Hook 命中：…cancelAllNotificationsInt`、`Oplus unfreeze 调用成功`、`通行密钥解析器首次命中`、`Gboard query`。若仍 0 行，按 `Hook 命中` 是否出现区分「没注入」与「注入了但目标没被调用」。
+- **未覆盖**：上游的 FCM delivery window、`OplusDeviceIdleFix`（deep-sleep alarm/whitelist）、弱信号/夜间网络白名单尚未移植；这些是下一轮候选。
+
 ## 重构：合并重复缓存与日志闸门，补产物获取命令（2026-12-24）
 
 - **触发需求**：用户要求「重构并遵守规范」。按 §3「能复用就复用」与 §6「产物必须有一条当场可跑通的获取命令」逐项核对。
