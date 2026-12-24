@@ -8,8 +8,8 @@
 - **变更内容**：
   - 删除 `Gboard.kt`、`ClipboardQuery.kt`、`Sql.kt`、`GboardTest.kt`；`HookPlan` 只保留 GMS 组；`XposedMain` 删除 `GBOARD` 常量与 `onPackageReady`，GMS 通行密钥回到 `onPackageLoaded` + `defaultClassLoader` 早挂；`scope.list` 去掉 Gboard；`module.prop`、`README.md`、`docs/probe.md`、`tools/apkcheck.py`、`tools/blindspots.json` 同步；`DexScannerTest` 的 Gboard 测试改名为通用字符串匹配测试。
   - 通行密钥状态仍标「未验证（设备无 Google 通行密钥入口）」；本次早挂修复只恢复 250 版的挂载时机，是否真解限仍需 WebAuthn 触发。
-- **验收**：`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` OK；Gradle 单测与构建通过；`apkcheck.py` 通过（APK 87,364／150,000、dex 65,360／100,000、原生 0、条目 13）；`git diff --check` 通过。
-- **分支**：`main`，基线 `c148bb0`；CI 见本轮最终汇报。
+- **验收**：`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` OK；Gradle 单测与构建通过；`apkcheck.py` 通过（APK 87,372／150,000、dex 65,360／100,000、原生 0、条目 13）；`git diff --check` 通过。
+- **分支**：`main`，基线 `c148bb0`；Actions run `51598839241` 全绿，产物 `Gself-26.12.24.12.266`（artifact `17773821636`）。
 - **待真机复核**：不再有 Gboard 行；GMS 通行密钥与 system_server 四组不受影响。
 
 ## 补记：通行密钥在无 Google 入口的设备上标未验证（2026-12-24）
