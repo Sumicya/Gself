@@ -9,48 +9,57 @@ private const val AMS = "com.android.server.am.ActivityManagerService"
 private const val BROADCAST_CONTROLLER = "com.android.server.am.BroadcastController"
 private const val EXTRA_RESTRICT_ENABLE = "restrict_enable"
 
+// Android 16/17 在进入 broadcastIntentLocked 前会校验并可能克隆 Intent，flag 必须在 Binder 入口加；
+// Android 15+ 又把主体移到 broadcastIntentLockedTraced，所以三处都要挂，并反优化调用链。
+private val BROADCAST_ENTRY_METHODS = listOf("broadcastIntentWithFeature")
+private val BROADCAST_LOCKED_METHODS = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
+private val BROADCAST_CALLER_METHODS = setOf(
+    "broadcastIntentWithFeature", "broadcastIntentInPackage",
+    "broadcastIntentLocked", "broadcastIntentLockedTraced",
+)
+
 private val wakeGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 private val firstWakeLogged = AtomicBoolean()
 private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 
 internal fun HookRuntime.installBroadcastHooks() {
-    val controller = runCatchingNonFatal { type(BROADCAST_CONTROLLER) }.getOrNull()
-    val controllerTargets = controller?.let {
-        findBroadcastTargets(methods(it, "broadcastIntentLocked"), requireProcessRecord = true)
-    } ?: LinkedHashMap()
-
-    val selected = if (controllerTargets.isNotEmpty()) {
-        try {
-            installBroadcastTargets(controllerTargets)
-            "BroadcastController" to controllerTargets.size
-        } catch (error: Throwable) {
-            if (error is VirtualMachineError || error is ThreadDeath) throw error
-            bootError(api, "BroadcastController 挂载，回退 AMS", error)
-            installAmsFallback()
-        }
-    } else {
-        installAmsFallback()
+    val targets = LinkedHashMap<Method, BroadcastTarget>()
+    for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
+        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
+        for (name in BROADCAST_ENTRY_METHODS) collectBroadcastTargets(owner, name, targets)
     }
-    bootLog(api, "广播入口：${selected.first}，已挂载 ${selected.second} 个方法")
+    for (className in listOf(BROADCAST_CONTROLLER, AMS)) {
+        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
+        for (name in BROADCAST_LOCKED_METHODS) collectBroadcastTargets(owner, name, targets)
+    }
+    requireBroadcastHookCount(targets.size)
+    installBroadcastTargets(targets)
+    val deoptimized = deoptimizeBroadcastCallers()
+    bootLog(api, "广播入口：${targets.size} 个方法（entry+locked/traced），反优化 $deoptimized 个")
 }
 
-private fun HookRuntime.installAmsFallback(): Pair<String, Int> {
-    val ams = type(AMS)
-    val publicTargets = findBroadcastTargets(
-        methods(ams, "broadcastIntent") + methods(ams, "broadcastIntentWithFeature"),
-        requireProcessRecord = false,
-    )
-    val fallback = if (publicTargets.isNotEmpty()) {
-        "AMS Binder" to publicTargets
-    } else {
-        "AMS locked fallback" to findBroadcastTargets(
-            methods(ams, "broadcastIntentLocked"),
-            requireProcessRecord = true,
-        )
+private fun HookRuntime.collectBroadcastTargets(
+    owner: Class<*>,
+    name: String,
+    out: LinkedHashMap<Method, BroadcastTarget>,
+) {
+    for (target in methods(owner, name)) {
+        val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
+        val processIndex = target.parameterTypes.indexOfFirst { it.name == PROCESS_RECORD }.takeIf { it >= 0 }
+        out.putIfAbsent(target, BroadcastTarget(intentIndex, processIndex))
     }
-    requireBroadcastHookCount(fallback.second.size)
-    installBroadcastTargets(fallback.second)
-    return fallback.first to fallback.second.size
+}
+
+// AOT 编译会把短包装方法内联进调用方，钩子永远不触发；只反优化广播链，别扩大到 Binder stub。
+private fun HookRuntime.deoptimizeBroadcastCallers(): Int {
+    var count = 0
+    for (className in listOf(AMS, BROADCAST_CONTROLLER)) {
+        val owner = runCatchingNonFatal { type(className) }.getOrNull() ?: continue
+        for (method in owner.declaredMethods) {
+            if (method.name in BROADCAST_CALLER_METHODS && api.deoptimize(method)) count++
+        }
+    }
+    return count
 }
 
 private fun HookRuntime.installBroadcastTargets(
@@ -65,11 +74,7 @@ private fun HookRuntime.installBroadcastTargets(
         val decision = if (intent == null || (!isPush && !isRestriction)) {
             BroadcastDecision.Ignore
         } else {
-            val callerUid = if (target.processIndex != null) {
-                chain.args.getOrNull(target.processIndex)?.let { intValue(it, "uid") }
-            } else {
-                Binder.getCallingUid()
-            }
+            val callerUid = broadcastCallerUid(chain.args, target)
             decideBroadcast(
                 action = action,
                 intentTarget = if (isPush) Push.targetOf(intent) else null,
@@ -115,18 +120,16 @@ private fun HookRuntime.installBroadcastTargets(
     }
 }
 
-private fun HookRuntime.findBroadcastTargets(
-    candidates: List<Method>,
-    requireProcessRecord: Boolean,
-): LinkedHashMap<Method, BroadcastTarget> {
-    val result = LinkedHashMap<Method, BroadcastTarget>()
-    for (target in candidates) {
-        val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
-        val processIndex = target.parameterTypes.indexOfFirst {
-            it.name == PROCESS_RECORD
-        }.takeIf { it >= 0 }
-        if (requireProcessRecord && processIndex == null) continue
-        result[target] = BroadcastTarget(intentIndex, processIndex)
+// locked/traced 可能在 handler 线程执行，Binder.getCallingUid() 已不是发送方；
+// 优先从 callerApp/BroadcastRecord 取，取不到才回退 Binder。
+private fun HookRuntime.broadcastCallerUid(args: List<Any?>, target: BroadcastTarget): Int? {
+    if (target.processIndex != null) {
+        args.getOrNull(target.processIndex)?.let { intValue(it, "uid")?.let { uid -> return uid } }
     }
-    return result
+    for (arg in args) {
+        if (arg == null || arg.javaClass.name != BROADCAST_RECORD) continue
+        value(arg, "callerApp")?.let { caller -> intValue(caller, "uid")?.let { uid -> return uid } }
+        intValue(arg, "callingUid")?.let { uid -> return uid }
+    }
+    return Binder.getCallingUid()
 }

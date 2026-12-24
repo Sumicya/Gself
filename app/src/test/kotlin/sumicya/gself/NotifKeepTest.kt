@@ -47,8 +47,10 @@ class NotifKeepTest {
     }
 
     @Test
-    fun keepsOnlyPackageChangedReason() {
+    fun keepsPackageChangedAndColorOsAutoCleanReasons() {
         assertTrue(shouldKeepNotification(android.service.notification.NotificationListenerService.REASON_PACKAGE_CHANGED))
+        assertTrue(shouldKeepNotification(10020))
+        assertTrue(shouldKeepNotification(10021))
         assertFalse(shouldKeepNotification(android.service.notification.NotificationListenerService.REASON_CLICK))
     }
 }

@@ -20,10 +20,13 @@ class XposedMain : XposedModule() {
         runtime.installAll(HookPlan.systemServer())
     }
 
-    override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+    // 用 onPackageReady + classLoader：onPackageLoaded 早于 AppComponentFactory 实例化，
+    // 宿主若自定义 classloader，defaultClassLoader 挂到的类不是运行期实际调用的那一份。
+    override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (param.packageName != GMS && param.packageName != GBOARD) return
+        if (!param.isFirstPackage) return
         bootLog(this, "包入口：${param.packageName}")
-        val runtime = HookRuntime(this, param.defaultClassLoader)
+        val runtime = HookRuntime(this, param.classLoader)
         val info = param.applicationInfo
         val apkPaths = buildList {
             if (info.sourceDir.isNotBlank()) add(info.sourceDir)
