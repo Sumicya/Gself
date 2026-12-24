@@ -1,3 +1,13 @@
+## 重构：合并重复缓存与日志闸门，补产物获取命令（2026-12-24）
+
+- **触发需求**：用户要求「重构并遵守规范」。按 §3「能复用就复用」与 §6「产物必须有一条当场可跑通的获取命令」逐项核对。
+- **事实**：`app/src/main/kotlin/sumicya/gself/PackageFacts.kt` 同时存在三套缓存写法——`CachedInt`、`cachedBatterySwitchUnavailable`，以及 `googleAppIdsCache`／`batterySwitchCache` 两个 `AtomicReference`；语义都是「成功值缓存、失败下次再查」。`app/src/main/kotlin/sumicya/gself/Gboard.kt` 的五个诊断计数器各自 `AtomicInteger` 加 `incrementAndGet()` 判限。`README.md`「从哪下」只有浏览器链接与手工步骤，没有可直接执行的取产物命令。
+- **四问**：顶尖实践还会补什么：同一种缓存语义只保留一个实现，缓存值类型用泛型表达，瞬时失败不写死；原始材料：`PackageFacts.kt`、`Gboard.kt`、`LogGate.kt`、`README.md` 与 `tools/check.py` 的固定结构断言；方法：用 `Cached<T>` 统一缓存，用 `FirstN` 统一「只放行前 N 条」日志，README 在 30 行内加入 `gh api` 命令；外部判据：仓库 Python 门禁、Gradle 单测、APK 结构与体积检查。
+- **变更内容**：`PackageFacts.kt` 删除 `CachedInt` 与 `cachedBatterySwitchUnavailable`，新增 `Cached<T>`；`gmsAppId`／`batteryUid`／`googleAppIds`／`batterySwitchesUnavailable` 全部走它，`invalidate` 改调 `invalidate()`。`LogGate.kt` 新增 `FirstN`；`Gboard.kt` 五个计数器改用 `FirstN`，`bundlePath` 只算一次。`README.md`「从哪下」补 `gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0] | "\(.workflow_run.id)\t\(.name)"'`，全文仍 29 行。`PackageFactsTest` 覆盖 `Cached` 的命中、false 缓存、瞬时失败不缓存；`OplusHookSelectionTest` 删除已不存在 helper 的两个用例，断言并入 `PackageFactsTest`。
+- **验收**：`python3 -m py_compile tools/*.py`、`python3 tools/check.py`（问题 0 处）、`python3 tools/deadcode.py`（问题 0 处）、`python3 tools/test_version_source.py`（11 项 OK）、`git diff --check` 全部通过；`./gradlew -PversionName=26.12.24.1.1 -PversionCode=1 test assembleDebug` 通过（95 个单测、0 失败、0 跳过）；`python3 tools/apkcheck.py` 通过（APK 90,632／150,000 字节、dex 68,584／100,000、原生 0、条目 13、许可随包 True）。改前改后 `wc -l`：主码 1,685→1,680（−5），测试 1,119→1,108（−11），合计 −16。读数采样 2026-12-24 18:03 +08:00。
+- **分支**：`main`，基线 `3417888`；重构提交 `591e9cc`，连同本条文档提交一并推送 `origin/main`；Actions 结果见本轮最终汇报。
+- **待真机复核**：行为未改，真机日志格式不变；重点确认 Gboard 五类日志仍各出前 8 条（UI 40 条），FCM／防火墙／通知路径不受影响。
+
 ## 诊断：事件日志不进模块日志，Gboard 连「注入」都无从判断（2026-12-24）
 
 - **触发需求**：用户贴出 250 版（`26.12.24.3.250`）真机日志：通行密钥链路完整（`DEX 候选：error=1`、`解析器：odh#a`、`解限 Hook 已安装`），但 Gboard 相关 **0 行**，`FCM 首次放行`／`Oplus unfreeze`／`keep notification` 也全是 0 行，并问「怎么之前能用的现在不能用」。
