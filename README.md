@@ -8,10 +8,10 @@ Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 
 
 ## 从哪下
 
-本仓不发 Release、不打 tag；APK 由 GitHub Actions 构建，产物保留 5 天。任意目录执行下条命令取最新产物的 run-id 与名称，再 `gh run download <run-id> -n <产物名>` 解压得到 APK；也可[打开 Gself Actions](https://github.com/Sumicya/Gself/actions) 手动下载：
+本仓不发 Release、不打 tag；APK 由 GitHub Actions 构建，产物保留 5 天。任意目录执行下条命令，APK 直接落到 `/storage/emulated/0/Download`；也可[打开 Gself Actions](https://github.com/Sumicya/Gself/actions) 手动下载：
 
 ```sh
-gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0] | "\(.workflow_run.id)\t\(.name)"'
+cd /storage/emulated/0/Download && name=$(gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0].name') && run=$(gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0].workflow_run.id') && gh run download "$run" -R Sumicya/Gself -n "$name" && mv "$name"/*.apk . && rmdir "$name"
 ```
 
 ## 怎么装
