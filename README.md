@@ -11,7 +11,7 @@ Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 
 本仓不发 Release、不打 tag；APK 由 GitHub Actions 构建，产物保留 5 天。任意目录执行下条命令，APK 直接落到 `/storage/emulated/0/Download`；`curl` 带重试并强制 IPv4，避免 Azure 分片下载中断；也可[打开 Gself Actions](https://github.com/Sumicya/Gself/actions) 手动下载：
 
 ```sh
-cd /storage/emulated/0/Download && url=$(gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0].archive_download_url') && curl -4 -L --retry 10 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $(gh auth token)" -o gself.zip "$url" && (busybox unzip -o gself.zip || unzip -o gself.zip) && rm gself.zip
+cd /storage/emulated/0/Download && url=$(gh api repos/Sumicya/Gself/actions/artifacts --jq '.artifacts[0].archive_download_url') && curl -4 -L --retry 10 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $(gh auth token)" -o gself.zip "$url" && (unzip -o gself.zip || busybox unzip -o gself.zip || python3 -m zipfile -e gself.zip .) && rm gself.zip
 ```
 
 ## 怎么装
