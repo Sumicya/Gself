@@ -4,7 +4,7 @@
 - **事实**：安装链路正常，缺的是 Gboard 进程的注入——宿主若从未被注入，后面的「包入口」「Gboard …」日志一概不会出现，过去无法与「注入了但没匹配到」区分。FCM 侧同样缺证据：`广播判定` 这一层以前不存在，判成「忽略」时没有任何输出。
 - **变更内容**：`app/src/main/kotlin/sumicya/gself/Broadcast.kt` 增加 `广播判定：<action> -> 放行 FCM／清除 Google 限制／忽略（target=…，uid=…）`，只对推送与 ColorOS 限制广播，按 `LogGate.kt` 的 `FirstN(20)` 每进程最多 20 行（不另造计数器）；`callerUid` 提到判定之前计算，避免为普通广播调用 `Binder.getCallingUid()`；`docs/probe.md` 的两条收集命令加入 `注入：`、`Hook 命中`、`广播判定`，并说明三者各自能证明什么。
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；单测与 APK 由 Actions 执行。
-- **分支**：`main`，基线 `d2822fd`（含 `591e9cc` 的缓存与日志闸门重构）；本轮改动建立在 `FirstN` 之上。
+- **分支**：`main`，基线 `d2822fd`（含 `591e9cc` 的缓存与日志闸门重构）；提交 `3f4b3fb` 推送到 `arena/88cf3df2-gself`，Actions run `51564878322` 全绿，产物 `Gself-26.12.24.8.259`（artifact `17760080585`）。
 - **待真机复核**：打开 Gboard 后再抓 `注入：|包入口：|Hook 命中|广播判定`——①若出现 `注入：com.google.android.inputmethod.latin`，说明作用域正常、问题在 Hook 目标；②若始终没有，则是 LSPosed 作用域未勾选或 Gboard 进程未重启。
 ## 重构：合并重复缓存与日志闸门，补产物获取命令（2026-12-24）
 
