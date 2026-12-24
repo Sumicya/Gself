@@ -5,7 +5,7 @@
 - **事实 2**：`app/src/main/kotlin/sumicya/gself/XposedMain.kt` 只对 GMS／Gboard 记「包入口：…」；宿主进程根本没被注入时同样是 0 行，日志分不清「没注入」和「注入了但没匹配到目标」。
 - **变更内容**：`ModuleLog.kt` 增加 `@Volatile logApi`（首次 `bootLog` 时记住引用），`eventLog` 改为同时写 logcat 与模块日志（INFO）；`NotifKeep.kt` 去掉与 `bootLog` 重复的那次事件日志；`XposedMain.kt` 覆写 `onModuleLoaded`，每个被注入的进程写一行「注入：<进程名>（system_server=…）」。
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过；`onModuleLoaded` 的字段取自 `LibXposed/API` 的 `XposedModuleInterface.ModuleLoadedParam`（`getProcessName()`／`isSystemServer()`）；单测与 APK 由 Actions 执行。
-- **分支**：`main`，基线 `c99396f`。
+- **分支**：`main`，基线 `c99396f`；提交 `dc749a1` 推送到 `arena/88cf3df2-gself`，Actions run `51557360753` 全绿，产物 `Gself-26.12.24.6.256`（artifact `17756860019`），随后快进 `main`。
 - **待真机复核**：`su -c "grep -ihE '注入：|包入口：|已安装：|已跳过：|Hook 组失败' /data/adb/lspd/log/modules_*.log | tail -40"`——①有没有 `注入：com.google.android.inputmethod.latin`；②system_server 是否八组 `已安装：`。
 
 ## 修复：并发到达的 FCM 推送被判成同一条而丢掉（2026-12-24）
