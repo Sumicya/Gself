@@ -42,11 +42,6 @@ internal fun findMethods(
     return result.distinct()
 }
 
-internal fun findMethodsByName(
-    apkPaths: List<String>,
-    names: Set<String>,
-): List<DexMethodRef> = findMethods(apkPaths, emptySet()) { it.methodName in names }
-
 internal fun findMethodsInDex(
     dex: ByteArray,
     requiredStrings: Set<String>,

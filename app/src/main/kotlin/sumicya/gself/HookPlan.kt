@@ -18,12 +18,6 @@ internal object HookPlan {
 
     fun packageGroups(packageName: String, apkPaths: List<String>): List<HookGroup> = when (packageName) {
         GMS -> listOf(HookGroup("Google 通行密钥解限") { installPasskey(apkPaths) })
-        GBOARD -> listOf(
-            HookGroup("Gboard 剪贴板查询") { installGboardQuery() },
-            HookGroup("Gboard 剪贴板配置") { installGboardConfig(apkPaths) },
-            HookGroup("Gboard 剪贴板 UI") { installGboardUiProbe(apkPaths) },
-            HookGroup("Gboard 剪贴板布局") { installGboardLayoutProbe(apkPaths) },
-        )
         else -> emptyList()
     }
 }

@@ -2,9 +2,9 @@
 
 ## 是什么
 
-Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 ROM 上的 Google 服务，提供 FCM 推送放行、通知保留、ColorOS 广播/自启动/防火墙处理、通行密钥解限和 Gboard 剪贴板扩容五项功能。
+Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 ROM 上的 Google 服务，提供 FCM 推送放行、通知保留、ColorOS 广播/自启动/防火墙处理、通行密钥解限四项功能。
 
-模块无界面、无配置；作用域为 `system`、`com.google.android.gms`、`com.google.android.inputmethod.latin`。实现细节与真机验收见 [docs/probe.md](docs/probe.md)。许可以 GPL-3.0-or-later 发布，完整许可随 APK 附带。
+模块无界面、无配置；作用域为 `system`、`com.google.android.gms`。实现细节与真机验收见 [docs/probe.md](docs/probe.md)。许可以 GPL-3.0-or-later 发布，完整许可随 APK 附带。
 
 ## 从哪下
 
@@ -16,7 +16,7 @@ cd /storage/emulated/0/Download && url=$(gh api repos/Sumicya/Gself/actions/arti
 
 ## 怎么装
 
-前提：Android 16+、Root、LSPosed（libxposed API 101+）。在 LSPosed 中启用 Gself，确认三个作用域已勾选，然后重启设备；安装命令与验收步骤见 [docs/probe.md](docs/probe.md)。
+前提：Android 16+、Root、LSPosed（libxposed API 101+）。在 LSPosed 中启用 Gself，确认两个作用域已勾选，然后重启设备；安装命令与验收步骤见 [docs/probe.md](docs/probe.md)。
 
 ## 怎么删
 

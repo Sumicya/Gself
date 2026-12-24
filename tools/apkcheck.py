@@ -213,7 +213,6 @@ def main() -> int:
             'META-INF/xposed/scope.list': (
                 'system',
                 'com.google.android.gms',
-                'com.google.android.inputmethod.latin',
             ),
         }
         for name, needles in meta.items():

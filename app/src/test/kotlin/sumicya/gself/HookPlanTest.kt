@@ -14,7 +14,6 @@ class HookPlanTest {
     @Test
     fun packageGroupsMatchTargets() {
         assertEquals(1, HookPlan.packageGroups(GMS, listOf("/tmp/gms.apk")).size)
-        assertEquals(4, HookPlan.packageGroups(GBOARD, listOf("/tmp/gboard.apk")).size)
         assertEquals(0, HookPlan.packageGroups("com.example", listOf("/tmp/app.apk")).size)
     }
 
@@ -32,14 +31,6 @@ class HookPlanTest {
                 "Oplus Google 防火墙",
             ),
             HookPlan.systemServer().map { it.name },
-        )
-    }
-
-    @Test
-    fun gboardGroupsKeepQueryBeforeConfig() {
-        assertEquals(
-            listOf("Gboard 剪贴板查询", "Gboard 剪贴板配置", "Gboard 剪贴板 UI", "Gboard 剪贴板布局"),
-            HookPlan.packageGroups(GBOARD, listOf("/tmp/gboard.apk")).map { it.name },
         )
     }
 }

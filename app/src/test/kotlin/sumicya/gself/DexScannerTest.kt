@@ -26,7 +26,7 @@ class DexScannerTest {
     }
 
     @Test
-    fun findsGboardFlagReaderByStringAndReturnType() {
+    fun findsMethodByStringAndReturnType() {
         val matches = findMethodsInDex(dex, setOf("Invalid flag: ")) {
             it.returnType == "Ljava/lang/Object;"
         }

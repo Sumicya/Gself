@@ -1,3 +1,17 @@
+## 移除：Gboard 剪贴板功能（2026-12-24）
+
+- **触发需求**：用户决定 Gboard 剪贴板不做了，要求删掉。
+- **事实**：
+  - Gboard 相关代码与文档分布在 `Gboard.kt`、`ClipboardQuery.kt`、`Sql.kt`、`GboardTest.kt`、`HookPlan.packageGroups(GBOARD)`、`XposedMain.onPackageReady`、`scope.list`、`module.prop`、`README.md`、`docs/probe.md`、`tools/apkcheck.py`、`tools/blindspots.json`。
+  - 真机 21:31–21:36 日志已证明 Gboard 查询/配置/UI 可用：`cursor count=33/18`、`UI count=14`、`config true`、`rewrite` 生效；`layout` 因这版没有 `ainc` 的布局方法跳过。
+  - 通行密钥的 `odh#a` 在 250 版是 `onPackageLoaded` 早挂；264 改到 `onPackageReady` 后构造器 Hook 抓不到 origin，日志没有 `首次命中`。
+- **变更内容**：
+  - 删除 `Gboard.kt`、`ClipboardQuery.kt`、`Sql.kt`、`GboardTest.kt`；`HookPlan` 只保留 GMS 组；`XposedMain` 删除 `GBOARD` 常量与 `onPackageReady`，GMS 通行密钥回到 `onPackageLoaded` + `defaultClassLoader` 早挂；`scope.list` 去掉 Gboard；`module.prop`、`README.md`、`docs/probe.md`、`tools/apkcheck.py`、`tools/blindspots.json` 同步；`DexScannerTest` 的 Gboard 测试改名为通用字符串匹配测试。
+  - 通行密钥状态仍标「未验证（设备无 Google 通行密钥入口）」；本次早挂修复只恢复 250 版的挂载时机，是否真解限仍需 WebAuthn 触发。
+- **验收**：`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` OK；Gradle 单测与构建通过；`apkcheck.py` 通过（APK 87,364／150,000、dex 65,360／100,000、原生 0、条目 13）；`git diff --check` 通过。
+- **分支**：`main`，基线 `c148bb0`；CI 见本轮最终汇报。
+- **待真机复核**：不再有 Gboard 行；GMS 通行密钥与 system_server 四组不受影响。
+
 ## 补记：通行密钥在无 Google 入口的设备上标未验证（2026-12-24）
 
 - **触发需求**：用户指出设备没有 Google 通行密钥入口，12.264 条要求去设置里登录无法执行。
