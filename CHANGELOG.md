@@ -6,7 +6,7 @@
 - **句柄长期持有同样不成立**：`LibXposed/example` 的 `ModuleMain.java` 直接 `hook(...).intercept(...)` 丢弃句柄，`HotReloadingParam.getOldHookHandles()` 说明框架自己保存句柄；`LibXposed/API` 的 `XposedInterface.java` 也没有「句柄被回收即撤 Hook」的要求。
 - **变更内容**：删 `app/src/main/kotlin/sumicya/gself/PackageFacts.kt` 的 `FCM_FIX_PACKAGES`／`hasFcmFix`、`XposedMain.kt` 的检测日志（撤回上一轮保留的那行）、`HookPlan.kt` 的两行注释与「Gboard 剪贴板布局」组、`Gboard.kt` 的 `installGboardLayoutProbe`／`gboardLayoutLog`、`Passkey.kt` 的 `passkeyClassResolvers` 与多候选挂载、`HookRuntime.kt` 的 `retainedHooks` 与那句错误注释；保留 `Hook 命中：类#方法` 首命中日志与 `Hook 执行` 异常日志——这两条是「装上了到底有没有被调用」的唯一证据；`HookPlanTest` 回到 system 8 组、Gboard 3 组。
 - **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过（规范问题 0 处、残留 0 处、盲区 12 条）；沙箱无 Maven 仓库网络，`./gradlew test assembleDebug`、`tools/apkcheck.py` 由 Actions 执行。
-- **分支**：`main`，基线 `77dd304`。
+- **分支**：`main`，基线 `77dd304`；提交 `c6cfb37` 推送到 `arena/88cf3df2-gself`，Actions run `51552378247` 全绿，产物 `Gself-26.12.24.4.252`（artifact `17753088431`），随后快进 `main`。
 - **待真机复核**：换包后 `grep -ihE '已安装|已跳过|Hook 命中|包入口' /data/adb/lspd/log/modules_*.log | tail -30`——system_server 应为 8 组、Gboard 为 3 组，且不再出现任何 FCM 修复模块检测行。
 
 ## 修复：不再因「另一个 FCM 模块已安装」撤掉自己的 Hook 组（2026-12-24）
