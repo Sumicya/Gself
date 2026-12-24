@@ -12,6 +12,9 @@ private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Fiel
     override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
 }
 
+// HookRuntime 只是每次安装时的局部对象；句柄若只挂在它身上，安装函数返回后可被回收。
+private val retainedHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
+
 internal class HookSkipped(val reason: String) : RuntimeException(reason)
 
 internal inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> = try {
@@ -69,7 +72,6 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
     fun parameterNames(target: Executable): Array<String?> =
         target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
 
-    private val handles = CopyOnWriteArrayList<XposedInterface.HookHandle>()
     private val hookHits = ConcurrentHashMap<String, AtomicInteger>()
 
     fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle {
@@ -85,8 +87,8 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
                     throw error
                 }
             }
-        // 句柄必须由模块持有；丢弃后部分框架版本会回收 Hook。
-        handles += handle
+        // 句柄必须由模块长期持有；HookRuntime 局部实例返回后会被回收。
+        retainedHooks += handle
         return handle
     }
 
