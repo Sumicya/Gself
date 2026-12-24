@@ -1,3 +1,13 @@
+## 诊断：事件日志不进模块日志，Gboard 连「注入」都无从判断（2026-12-24）
+
+- **触发需求**：用户贴出 250 版（`26.12.24.3.250`）真机日志：通行密钥链路完整（`DEX 候选：error=1`、`解析器：odh#a`、`解限 Hook 已安装`），但 Gboard 相关 **0 行**，`FCM 首次放行`／`Oplus unfreeze`／`keep notification` 也全是 0 行，并问「怎么之前能用的现在不能用」。
+- **事实 1**：`app/src/main/kotlin/sumicya/gself/ModuleLog.kt` 里 `eventLog` 只有 `Log.i`，不调 `api.log`，所以 `FCM wake：…`、`Oplus unfreeze 调用成功：…`、`ColorOS Google 限制广播已清除` 这些行**从来不进** `/data/adb/lspd/log/modules_*.log`。按 probe 文档 grep 它们必然为空，这不构成「没生效」的证据。
+- **事实 2**：`app/src/main/kotlin/sumicya/gself/XposedMain.kt` 只对 GMS／Gboard 记「包入口：…」；宿主进程根本没被注入时同样是 0 行，日志分不清「没注入」和「注入了但没匹配到目标」。
+- **变更内容**：`ModuleLog.kt` 增加 `@Volatile logApi`（首次 `bootLog` 时记住引用），`eventLog` 改为同时写 logcat 与模块日志（INFO）；`NotifKeep.kt` 去掉与 `bootLog` 重复的那次事件日志；`XposedMain.kt` 覆写 `onModuleLoaded`，每个被注入的进程写一行「注入：<进程名>（system_server=…）」。
+- **验收**：`python3 -m py_compile tools/*.py && python3 tools/check.py && python3 tools/deadcode.py && python3 tools/test_version_source.py && git diff --check` 全部通过；`onModuleLoaded` 的字段取自 `LibXposed/API` 的 `XposedModuleInterface.ModuleLoadedParam`（`getProcessName()`／`isSystemServer()`）；单测与 APK 由 Actions 执行。
+- **分支**：`main`，基线 `c99396f`。
+- **待真机复核**：`su -c "grep -ihE '注入：|包入口：|已安装：|已跳过：|Hook 组失败' /data/adb/lspd/log/modules_*.log | tail -40"`——①有没有 `注入：com.google.android.inputmethod.latin`；②system_server 是否八组 `已安装：`。
+
 ## 修复：并发到达的 FCM 推送被判成同一条而丢掉（2026-12-24）
 
 - **触发需求**：本轮自查（用户未点名这一处）。查 system_server 广播路径的重入保护。

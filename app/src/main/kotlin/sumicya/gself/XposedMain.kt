@@ -8,6 +8,12 @@ internal const val GMS = "com.google.android.gms"
 internal const val GBOARD = "com.google.android.inputmethod.latin"
 
 class XposedMain : XposedModule() {
+    // 进程级证据：Gboard 这类宿主若根本没被注入，后面所有 Hook 日志都不会出现，
+    // 只靠「包入口」分不清「没注入」和「注入了但没匹配到」。
+    override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
+        bootLog(this, "注入：${param.processName}（system_server=${param.isSystemServer()}）")
+    }
+
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         val runtime = HookRuntime(this, param.classLoader)
         bootLog(this, "Gself system_server：Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
