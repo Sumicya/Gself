@@ -1,3 +1,19 @@
+## 重构：统一调用方判据与可选类探测，收敛 Oplus Hook 重复（2026-12-25）
+
+- **触发需求**：用户要求「重构并遵守规范」。
+- **事实**：
+  - `OplusHooks.kt` 有五处「可信 FCM 时返回固定布尔」的重复；`Broadcast.kt` 与 `BroadcastPolicy.kt` 各有一份调用方 UID 提取；`OplusHooks.kt` 的 `GOOGLE_CORE_PACKAGES` 与 `PackageFacts.kt` 的 `googlePackages` 是同一份四个包名的两处真相。
+  - 基线 `d77a160` 主码 1,484 行、测试 914 行、`@Test` 70 个。
+- **变更内容**：
+  - `HookRuntime` 增加 `optionalType`/`firstType`；`OplusHooks` 用 `hookFcmBoolean` 合并五处重复，可选类统一探测；`installHansGmsRestrictions` 的观察器查找改用 `ifEmpty { error(...) }`；防火墙判据删去 `shouldDropGoogleFirewallReject` 已有的 `uid >= 0` 与 `rule == FIREWALL_REJECT` 重复判断。
+  - 调用方 UID 只保留 `callerUidOf`：ProcessRecord → BroadcastRecord.callerApp → callingUid → 回退；`BroadcastTarget` 删除 `processIndex`；`trustedFcmArguments` 与广播判定共用该函数。此前 Oplus 闸门在 BroadcastRecord.callerApp 读取失败时会覆盖已读到的 ProcessRecord uid，可能把可信 FCM 判成不可信，现统一为 ProcessRecord 优先。
+  - `GOOGLE_CORE_PACKAGES` 收敛到 `PackageFacts.kt` 一处；广播入口类每次安装只解析一次；推送目标在判定与日志间只算一次。
+  - 删除只为 `requireBroadcastHookCount` 存在的 1 个测试与其 `assertThrows` 导入。
+  - `.gitignore` 忽略本地代理记忆目录 `.openhands/`，保持工作树干净。
+- **验收**：`git diff --check`、`python3 -m py_compile tools/*.py`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）通过；`./gradlew --no-daemon -PversionName=26.12.25.1.1 -PversionCode=1 test assembleDebug` 通过（69 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 85,504／150,000、dex 63,500／100,000、原生 0、条目 13）。主码 1,484→1,435（-49），测试 914→906（-8），合计 2,398→2,341（-57）。
+- **分支**：`main`，基线 `d77a160`；本轮仅本地修改与验证，未推送，Actions 与产物未产生。
+- **待真机复核**：Oplus 自启动与广播代理闸门、FCM 放行；`trustedFcmArguments` 的调用方 UID 顺序改为 ProcessRecord 优先，若真机日志出现本该放行的推送被判「忽略」，按此条回查。
+
 ## 移除：Gboard 剪贴板功能（2026-12-24）
 
 - **触发需求**：用户决定 Gboard 剪贴板不做了，要求删掉。

@@ -4,7 +4,6 @@ import android.content.Intent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class PushTest {
@@ -126,11 +125,4 @@ class PushTest {
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid, batteryUid, "oplus.intent.action.google_restrict_change", false))
         assertFalse(Push.shouldClearGoogleRestriction(batteryUid, -1, "oplus.intent.action.google_restrict_change", true))
     }
-    
-    @Test
-    fun rejectsZeroBroadcastHookTargets() {
-        assertEquals(3, requireBroadcastHookCount(3))
-        assertThrows(IllegalStateException::class.java) { requireBroadcastHookCount(0) }
-    }
-
 }

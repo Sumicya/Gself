@@ -17,7 +17,7 @@ private val FCM_FIX_PACKAGES = listOf(
 internal fun hasFcmFix(): Boolean =
     FCM_FIX_PACKAGES.any { PackageFacts.packageUid(it)?.let { uid -> uid >= 0 } == true }
 
-private val googlePackages = listOf(
+internal val GOOGLE_CORE_PACKAGES = setOf(
     GMS, "com.google.android.gsf", "com.android.vending", "com.google.android.configupdater",
 )
 
@@ -52,14 +52,14 @@ internal object PackageFacts {
             batteryUidCache.invalidate()
             batterySwitchCache.invalidate()
         }
-        if (packageName in googlePackages) googleAppIdsCache.invalidate()
+        if (packageName in GOOGLE_CORE_PACKAGES) googleAppIdsCache.invalidate()
     }
 
     fun googleAppIds(): Set<Int> = googleAppIdsCache.get() ?: emptySet()
 
     fun batterySwitchesUnavailable(): Boolean = batterySwitchCache.get() ?: false
 
-    private fun resolveGoogleAppIds(): Set<Int> = googlePackages.mapNotNull { packageName ->
+    private fun resolveGoogleAppIds(): Set<Int> = GOOGLE_CORE_PACKAGES.mapNotNull { packageName ->
         packageUid(packageName)?.takeIf { it >= 0 }?.rem(ANDROID_USER_RANGE)
     }.toSet()
 

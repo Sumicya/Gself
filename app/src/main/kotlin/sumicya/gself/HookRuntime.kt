@@ -40,6 +40,10 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
 
     fun type(name: String): Class<*> = Class.forName(name, false, loader)
 
+    fun optionalType(name: String): Class<*>? = runCatchingNonFatal { type(name) }.getOrNull()
+
+    fun firstType(names: List<String>): Class<*>? = names.firstNotNullOfOrNull { optionalType(it) }
+
     fun methods(owner: Class<*>, name: String, accept: (Method) -> Boolean = { true }): List<Method> =
         owner.declaredMethods.filter { it.name == name && accept(it) }.onEach { it.isAccessible = true }
 

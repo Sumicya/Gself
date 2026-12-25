@@ -13,3 +13,6 @@ local.properties
 # Python（tools/ 下的仓库脚本）
 __pycache__/
 *.pyc
+
+# 代理会话记忆（本地）
+.openhands/

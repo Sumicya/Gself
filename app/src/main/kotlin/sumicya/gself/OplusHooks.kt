@@ -22,19 +22,10 @@ private val PROXY_BROADCAST_CLASSES = listOf(
     "com.android.server.am.OplusBroadcastProxy",
     "com.oplus.server.am.OplusProxyBroadcast",
 )
-private val GOOGLE_CORE_PACKAGES = setOf(
-    "com.google.android.gms",
-    "com.google.android.gsf",
-    "com.android.vending",
-    "com.google.android.configupdater",
-)
-
 private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
 
 internal fun HookRuntime.installOplusWakeLock() {
-    val owner = PROXY_WAKE_LOCK_CLASSES.firstNotNullOfOrNull { name ->
-        runCatchingNonFatal { type(name) }.getOrNull()
-    } ?: error("OplusProxyWakeLock 不存在")
+    val owner = firstType(PROXY_WAKE_LOCK_CLASSES) ?: error("OplusProxyWakeLock 不存在")
     val target = selectUnfreezeMethod(owner.declaredMethods, WorkSource::class.java)
         ?: error("unfreezeIfNeed 的 3/4 参签名不唯一")
     target.isAccessible = true
@@ -51,46 +42,24 @@ internal fun HookRuntime.installOplusWakeLock() {
 
 internal fun HookRuntime.installOplusStartupGate() {
     val owner = type(STARTUP)
-    val gateNames = listOf("shouldPreventSendReceiverReal", "shouldPreventSendReceiver")
-    val gates = gateNames.flatMap { name ->
-        methods(owner, name) { it.returnType == Boolean::class.javaPrimitiveType }
-    }
-    check(gates.isNotEmpty()) { "$STARTUP#shouldPreventSendReceiver(Real) 不存在" }
-    hookAll(gates) { _, chain ->
-        if (trustedFcmArguments(this, chain.args)) false else chain.proceed()
-    }
-
-    val allowNames = listOf(
-        "isAllowStartFromBindService",
-        "isAllowStartFromStartService",
-        "validStartProcessFromBroadcast",
+    hookFcmBoolean(
+        owner,
+        listOf("shouldPreventSendReceiverReal", "shouldPreventSendReceiver"),
+        whenTrusted = false,
+        required = true,
     )
-    val allows = allowNames.flatMap { name ->
-        methods(owner, name) { it.returnType == Boolean::class.javaPrimitiveType }
-    }
-    if (allows.isNotEmpty()) {
-        hookAll(allows) { _, chain ->
-            if (trustedFcmArguments(this, chain.args)) true else chain.proceed()
-        }
-    }
-
-    val strategy = runCatchingNonFatal { type(STARTUP_STRATEGY) }.getOrNull()
-    if (strategy != null) {
-        val classify = methods(strategy, "isAppClassifyRestricted") {
-            it.returnType == Boolean::class.javaPrimitiveType
-        }
-        if (classify.isNotEmpty()) {
-            hookAll(classify) { _, chain ->
-                if (trustedFcmArguments(this, chain.args)) false else chain.proceed()
-            }
-        }
+    hookFcmBoolean(
+        owner,
+        listOf("isAllowStartFromBindService", "isAllowStartFromStartService", "validStartProcessFromBroadcast"),
+        whenTrusted = true,
+    )
+    optionalType(STARTUP_STRATEGY)?.let { strategy ->
+        hookFcmBoolean(strategy, listOf("isAppClassifyRestricted"), whenTrusted = false)
     }
 }
 
 internal fun HookRuntime.installOplusProxyBroadcast() {
-    val owner = PROXY_BROADCAST_CLASSES.firstNotNullOfOrNull { name ->
-        runCatchingNonFatal { type(name) }.getOrNull()
-    } ?: error("OplusProxyBroadcast 不存在")
+    val owner = firstType(PROXY_BROADCAST_CLASSES) ?: error("OplusProxyBroadcast 不存在")
     val intType = Int::class.javaPrimitiveType!!
     val expected = arrayOf(
         Intent::class.java, intType, intType, String::class.java,
@@ -116,36 +85,18 @@ internal fun HookRuntime.installOplusProxyBroadcast() {
     }
 
     // Hans 任务限制与 CpnProxy 排队也会把 FCM 目标挡回去，上游 fcmfix-coloros 一并放开。
-    val hans = runCatchingNonFatal { type(HANS_MANAGER) }.getOrNull()
-    if (hans != null) {
-        val jobs = methods(hans, "checkJobIfRestricted") {
-            it.returnType == Boolean::class.javaPrimitiveType
-        }
-        if (jobs.isNotEmpty()) {
-            hookAll(jobs) { _, chain ->
-                if (trustedFcmArguments(this, chain.args)) false else chain.proceed()
-            }
-        }
+    optionalType(HANS_MANAGER)?.let { hans ->
+        hookFcmBoolean(hans, listOf("checkJobIfRestricted"), whenTrusted = false)
     }
-    val proxyAction = runCatchingNonFatal { type(BROADCAST_PROXY_ACTION) }.getOrNull()
-    if (proxyAction != null) {
-        val enqueue = methods(proxyAction, "enqueueProxyBroadcastLocked") {
-            it.returnType == Boolean::class.javaPrimitiveType
-        }
-        if (enqueue.isNotEmpty()) {
-            hookAll(enqueue) { _, chain ->
-                if (trustedFcmArguments(this, chain.args)) false else chain.proceed()
-            }
-        }
+    optionalType(BROADCAST_PROXY_ACTION)?.let { proxyAction ->
+        hookFcmBoolean(proxyAction, listOf("enqueueProxyBroadcastLocked"), whenTrusted = false)
     }
 }
 
 internal fun HookRuntime.installHansGmsRestrictions() {
     val owner = type(HANS)
     val observerTargets = listOf("registerGmsRestrictObserver", "updateGmsRestrict").flatMap { name ->
-        methods(owner, name) { it.returnType == Void.TYPE }.also {
-            check(it.isNotEmpty()) { "$HANS#$name 不存在" }
-        }
+        methods(owner, name) { it.returnType == Void.TYPE }.ifEmpty { error("$HANS#$name 不存在") }
     }
     hookAll(observerTargets) { _, _ -> null }
 
@@ -154,7 +105,7 @@ internal fun HookRuntime.installHansGmsRestrictions() {
     }
     if (gmsRestricted.isNotEmpty()) hookAll(gmsRestricted) { _, _ -> false }
 
-    val dbConfig = runCatchingNonFatal { type(HANS_DB_CONFIG) }.getOrNull()
+    val dbConfig = optionalType(HANS_DB_CONFIG)
     if (dbConfig != null) {
         for (method in methods(dbConfig, "isSysRestrictionCpn")) {
             val notProxy = enumConstant(method.returnType, "NOT_PROXY") ?: continue
@@ -167,11 +118,7 @@ internal fun HookRuntime.installHansGmsRestrictions() {
 }
 
 internal fun HookRuntime.installHansGmsStrategyOverride() {
-    val strategy = try {
-        type(STARTUP_STRATEGY)
-    } catch (_: ClassNotFoundException) {
-        throw HookSkipped("当前 ROM 无策略类")
-    }
+    val strategy = optionalType(STARTUP_STRATEGY) ?: throw HookSkipped("当前 ROM 无策略类")
     val checks = selectGoogleRestrictionChecks(strategy.declaredMethods)
     if (checks.isEmpty()) {
         throw HookSkipped("当前 ROM 无 isGoogleRestricInfoOn(int)")
@@ -190,12 +137,10 @@ internal fun HookRuntime.installGoogleFirewall() {
         val args = chain.args
         val uid = args.getOrNull(1) as? Int
         val rule = args.getOrNull(2) as? Int
-        if (uid != null && uid >= 0 && rule == FIREWALL_REJECT &&
+        if (
+            uid != null && rule != null &&
             shouldDropGoogleFirewallReject(
-                uid,
-                rule,
-                PackageFacts.googleAppIds(),
-                PackageFacts.batterySwitchesUnavailable(),
+                uid, rule, PackageFacts.googleAppIds(), PackageFacts.batterySwitchesUnavailable(),
             )
         ) {
             if (firewallRejectLogAllowed(firewallRejectLogGate)) {
@@ -205,6 +150,24 @@ internal fun HookRuntime.installGoogleFirewall() {
         } else {
             chain.proceed()
         }
+    }
+}
+
+private fun HookRuntime.hookFcmBoolean(
+    owner: Class<*>,
+    names: List<String>,
+    whenTrusted: Boolean,
+    required: Boolean = false,
+) {
+    val targets = names.flatMap { name ->
+        methods(owner, name) { it.returnType == Boolean::class.javaPrimitiveType }
+    }
+    if (targets.isEmpty()) {
+        check(!required) { "${owner.name}#${names.joinToString("/")} 不存在" }
+        return
+    }
+    hookAll(targets) { _, chain ->
+        if (trustedFcmArguments(this, chain.args)) whenTrusted else chain.proceed()
     }
 }
 

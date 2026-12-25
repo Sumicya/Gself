@@ -5,7 +5,7 @@ import android.content.Intent
 internal const val PROCESS_RECORD = "com.android.server.am.ProcessRecord"
 internal const val BROADCAST_RECORD = "com.android.server.am.BroadcastRecord"
 
-internal data class BroadcastTarget(val intentIndex: Int, val processIndex: Int?, val stage: String)
+internal data class BroadcastTarget(val intentIndex: Int, val stage: String)
 
 internal sealed interface BroadcastDecision {
     data object Ignore : BroadcastDecision
@@ -39,39 +39,42 @@ internal fun <T : Any> releaseActiveIntent(active: WeakIdentityMap<T, Boolean>, 
     active.remove(intent)
 }
 
-internal fun requireBroadcastHookCount(count: Int): Int {
-    check(count > 0) { "AMS/BroadcastController 可识别的广播入口为空" }
-    return count
+// ProcessRecord 是调用方本体；BroadcastRecord 的 callerApp 与 callingUid 是锁内回调时的备用来源。
+internal fun callerUidOf(runtime: HookRuntime, args: List<Any?>, fallback: Int = -1): Int {
+    for (arg in args) {
+        if (arg != null && arg.javaClass.name == PROCESS_RECORD) {
+            runtime.intValue(arg, "uid")?.let { return it }
+        }
+    }
+    for (arg in args) {
+        if (arg == null || arg.javaClass.name != BROADCAST_RECORD) continue
+        runtime.value(arg, "callerApp")?.let { caller ->
+            runtime.intValue(caller, "uid")?.let { return it }
+        }
+        runtime.intValue(arg, "callingUid")?.let { return it }
+    }
+    return fallback
 }
 
+// 同名重载里取最后一个 Intent 与 BroadcastRecord.intent，保持与原逐参覆盖一致的取值。
 internal fun trustedFcmArguments(runtime: HookRuntime, args: List<Any?>): Boolean {
     var intent: Intent? = null
-    var broadcastRecord: Any? = null
+    var recordIntent: Intent? = null
     for (arg in args) {
-        if (arg is Intent) intent = arg
-        if (arg != null && arg.javaClass.name == BROADCAST_RECORD) broadcastRecord = arg
-    }
-    if (intent == null && broadcastRecord != null) {
-        intent = runtime.value(broadcastRecord, "intent") as? Intent
-    }
-    val action = intent?.action
-    if (!Push.isPush(action)) return false
-    val target = Push.targetOf(intent) ?: return false
-
-    var uid: Int? = null
-    for (arg in args) {
-        if (arg == null) continue
-        if (arg.javaClass.name == PROCESS_RECORD) {
-            uid = runtime.intValue(arg, "uid")
-        }
-        if (arg === broadcastRecord) {
-            runtime.value(arg, "callerApp")?.let { caller ->
-                uid = runtime.intValue(caller, "uid")
-            }
-            if (uid == null) uid = runtime.intValue(arg, "callingUid")
+        when {
+            arg is Intent -> intent = arg
+            arg != null && arg.javaClass.name == BROADCAST_RECORD ->
+                (runtime.value(arg, "intent") as? Intent)?.let { recordIntent = it }
         }
     }
-    return Push.isTrustedFcm(uid ?: -1, PackageFacts.gmsAppId(), action, target)
+    val resolved = intent ?: recordIntent ?: return false
+    val target = Push.targetOf(resolved) ?: return false
+    return Push.isTrustedFcm(
+        callerUidOf(runtime, args),
+        PackageFacts.gmsAppId(),
+        resolved.action,
+        target,
+    )
 }
 
 internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
