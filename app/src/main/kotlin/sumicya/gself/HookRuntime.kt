@@ -6,10 +6,12 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
-private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, Field>>() {
-    override fun computeValue(type: Class<*>): ConcurrentHashMap<String, Field> = ConcurrentHashMap()
+private class FieldSlot(val field: Field?)
+
+private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, FieldSlot>>() {
+    override fun computeValue(type: Class<*>): ConcurrentHashMap<String, FieldSlot> = ConcurrentHashMap()
 }
 
 // HookRuntime 只是每次安装时的局部对象；句柄若只挂在它身上，安装函数返回后可能被回收。
@@ -53,37 +55,43 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
         return found.single()
     }
 
-    fun field(owner: Class<*>, name: String): Field {
+    private fun findField(owner: Class<*>, name: String): Field? {
         val cache = reflectedFields.get(owner)
-        cache[name]?.let { return it }
+        cache[name]?.let { return it.field }
         var current: Class<*>? = owner
         while (current != null) {
             current.declaredFields.firstOrNull { it.name == name }?.let {
                 it.isAccessible = true
-                return cache.putIfAbsent(name, it) ?: it
+                val slot = FieldSlot(it)
+                return (cache.putIfAbsent(name, slot) ?: slot).field
             }
             current = current.superclass
         }
-        throw NoSuchFieldException("${owner.name}#$name")
+        cache.putIfAbsent(name, FieldSlot(null))
+        return null
     }
 
-    fun value(instance: Any, name: String): Any? =
-        runCatchingNonFatal { field(instance.javaClass, name).get(instance) }.getOrNull()
+    fun value(instance: Any, name: String): Any? {
+        val field = findField(instance.javaClass, name) ?: return null
+        return runCatchingNonFatal { field.get(instance) }.getOrNull()
+    }
 
-    fun intValue(instance: Any, name: String): Int? =
-        runCatchingNonFatal { field(instance.javaClass, name).getInt(instance) }.getOrNull()
+    fun intValue(instance: Any, name: String): Int? {
+        val field = findField(instance.javaClass, name) ?: return null
+        return runCatchingNonFatal { field.getInt(instance) }.getOrNull()
+    }
 
     fun parameterNames(target: Executable): Array<String?> =
         target.parameters.map { if (it.isNamePresent) it.name else null }.toTypedArray()
 
-    private val hookHits = ConcurrentHashMap<String, AtomicInteger>()
+    private val hookHitFlags = ConcurrentHashMap<String, AtomicBoolean>()
 
     fun hook(target: Executable, body: (XposedInterface.Chain) -> Any?): XposedInterface.HookHandle {
         val key = "${target.declaringClass.name}#${target.name}"
+        val logged = hookHitFlags.getOrPut(key) { AtomicBoolean() }
         val handle = api.hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
             .intercept { chain ->
-                val hit = hookHits.getOrPut(key) { AtomicInteger() }.incrementAndGet()
-                if (hit == 1) bootLog(api, "Hook 命中：$key")
+                if (!logged.get() && logged.compareAndSet(false, true)) bootLog(api, "Hook 命中：$key")
                 try {
                     body(chain)
                 } catch (error: Throwable) {
@@ -103,9 +111,9 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
 
     fun hookAll(
         targets: Iterable<Executable>,
-        body: (Executable, XposedInterface.Chain) -> Any?,
+        body: (XposedInterface.Chain) -> Any?,
     ) = transaction {
-        targets.forEach { target -> hook(target) { chain -> body(target, chain) } }
+        targets.forEach { target -> hook(target, body) }
         check(!isEmpty()) { "可安装的 Hook 目标为空" }
     }
 }
@@ -121,7 +129,10 @@ internal class HookBatch(private val runtime: HookRuntime) {
     fun isEmpty(): Boolean = installed.isEmpty()
 
     fun rollback() {
-        installed.forEach { runCatchingNonFatal { it.unhook() } }
+        installed.forEach {
+            retainedHooks.remove(it)
+            runCatchingNonFatal { it.unhook() }
+        }
         installed.clear()
     }
 }

@@ -10,26 +10,40 @@ import java.lang.ref.WeakReference
  * to one particular runtime object rather than to an equivalent object.
  */
 internal class WeakIdentityMap<K : Any, V> {
-    private class Key<T : Any>(value: T, queue: ReferenceQueue<T>?) : WeakReference<T>(value, queue) {
+    private class Key<T : Any>(value: T, queue: ReferenceQueue<T>) : WeakReference<T>(value, queue) {
         private val identityHash = System.identityHashCode(value)
 
         override fun hashCode(): Int = identityHash
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
-            if (other !is Key<*>) return false
             val value = get() ?: return false
-            return value === other.get()
+            return when (other) {
+                is LookupKey -> value === other.target
+                is Key<*> -> value === other.get()
+                else -> false
+            }
         }
     }
 
+    private class LookupKey {
+        var target: Any? = null
+        var hash: Int = 0
+
+        override fun hashCode(): Int = hash
+
+        override fun equals(other: Any?): Boolean =
+            other is Key<*> && target === other.get()
+    }
+
     private val queue = ReferenceQueue<K>()
-    private val entries = HashMap<Key<K>, V>()
+    private val entries = HashMap<Any, V>()
+    private val lookup = LookupKey()
 
     @Synchronized
     operator fun get(key: K): V? {
         expungeStaleEntries()
-        return entries[Key(key, null)]
+        return withLookup(key) { entries[lookup] }
     }
 
     @Synchronized
@@ -41,7 +55,17 @@ internal class WeakIdentityMap<K : Any, V> {
     @Synchronized
     fun remove(key: K): V? {
         expungeStaleEntries()
-        return entries.remove(Key(key, null))
+        return withLookup(key) { entries.remove(lookup) }
+    }
+
+    private inline fun <R> withLookup(key: K, block: () -> R): R {
+        lookup.target = key
+        lookup.hash = System.identityHashCode(key)
+        return try {
+            block()
+        } finally {
+            lookup.target = null
+        }
     }
 
     private fun expungeStaleEntries() {

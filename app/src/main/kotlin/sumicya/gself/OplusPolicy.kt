@@ -6,25 +6,33 @@ internal const val FIREWALL_REJECT = 2
 
 internal fun selectUnfreezeMethod(methods: Array<Method>, workSourceType: Class<*>): Method? {
     val intType = Int::class.javaPrimitiveType!!
-    val four = methods.filter {
-        it.name == "unfreezeIfNeed" &&
-            it.parameterTypes.contentEquals(arrayOf(intType, workSourceType, String::class.java, String::class.java))
+    val fourArgs = arrayOf(intType, workSourceType, String::class.java, String::class.java)
+    val threeArgs = arrayOf(intType, workSourceType, String::class.java)
+    var foundFour: Method? = null
+    var foundThree: Method? = null
+    var threeCount = 0
+    for (method in methods) {
+        if (method.name != "unfreezeIfNeed") continue
+        val params = method.parameterTypes
+        if (params.contentEquals(fourArgs)) {
+            if (foundFour != null) return null
+            foundFour = method
+        } else if (params.contentEquals(threeArgs)) {
+            threeCount++
+            foundThree = method
+        }
     }
-    if (four.size == 1) return four.single()
-    if (four.size > 1) return null
-    val three = methods.filter {
-        it.name == "unfreezeIfNeed" &&
-            it.parameterTypes.contentEquals(arrayOf(intType, workSourceType, String::class.java))
-    }
-    return three.singleOrNull()
+    return foundFour ?: if (threeCount == 1) foundThree else null
 }
 
-internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> =
-    methods.filter {
+internal fun selectGoogleRestrictionChecks(methods: Array<Method>): List<Method> {
+    val expected = arrayOf<Class<*>>(Int::class.javaPrimitiveType!!)
+    return methods.filter {
         it.name == "isGoogleRestricInfoOn" &&
             it.returnType == Boolean::class.javaPrimitiveType &&
-            it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType!!))
+            it.parameterTypes.contentEquals(expected)
     }
+}
 
 internal fun firewallRejectLogAllowed(gate: LogGate): Boolean = gate.hit() > 0
 

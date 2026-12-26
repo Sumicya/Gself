@@ -16,7 +16,7 @@ internal fun shouldAdvanceGate(n: Int, limit: Int): Boolean = n > limit
 internal class FirstN(private val limit: Int) {
     private val count = AtomicInteger()
 
-    fun allow(): Boolean = count.incrementAndGet() <= limit
+    fun allow(): Boolean = count.get() < limit && count.incrementAndGet() <= limit
 }
 
 internal class LogGate(

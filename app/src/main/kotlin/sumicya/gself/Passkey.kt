@@ -14,6 +14,8 @@ private val PASSKEY_ALT = setOf("privilegedAllowlist", "cert_fingerprint_sha256"
 private val PASSKEY_FALLBACK =
     setOf("privilegedAllowlist", "privilegedAllowlist must be formatted properly")
 private val PASSKEY_ERROR = setOf("privilegedAllowlist must be formatted properly")
+private val PASSKEY_TIERS = listOf(PASSKEY_PRIMARY, PASSKEY_ALT, PASSKEY_FALLBACK, PASSKEY_ERROR)
+private val PASSKEY_LABELS = arrayOf("primary", "alt", "fallback", "error")
 private val PASSKEY_SIGNATURE: (DexMethodRef) -> Boolean = {
     it.returnType == "Ljava/lang/String;" && it.parameterTypes == listOf("Ljava/lang/String;")
 }
@@ -28,7 +30,7 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
     }
     // error 标签只找到错误字符串，无法区分同类里的哪个方法；把同类同签名的实例方法一起挂上。
     val resolvers = if (label == "error") {
-        passkeyClassResolvers(apkPaths, resolver.declaringClass.name).ifEmpty { listOf(resolver) }
+        passkeyClassResolvers(resolver.declaringClass).ifEmpty { listOf(resolver) }
     } else {
         listOf(resolver)
     }
@@ -68,41 +70,22 @@ internal fun HookRuntime.installPasskey(apkPaths: List<String>) = synchronized(p
     bootLog(api, "通行密钥解限 Hook 已安装（origin 构造器 ${constructors.size} 个）")
 }
 
-private fun HookRuntime.passkeyClassResolvers(apkPaths: List<String>, className: String): List<Method> =
-    findMethods(apkPaths, emptySet()) {
-        it.className == className &&
-            it.returnType == "Ljava/lang/String;" &&
-            it.parameterTypes == listOf("Ljava/lang/String;")
-    }.mapNotNull { ref ->
-        runCatchingNonFatal { resolveMethod(loader, ref) }.getOrNull()
-    }.filter { !Modifier.isAbstract(it.modifiers) }
+private fun passkeyClassResolvers(owner: Class<*>): List<Method> =
+    owner.declaredMethods.filter {
+        it.returnType == String::class.java &&
+            it.parameterCount == 1 &&
+            it.parameterTypes[0] == String::class.java &&
+            !Modifier.isAbstract(it.modifiers) &&
+            !Modifier.isNative(it.modifiers) &&
+            !Modifier.isStatic(it.modifiers)
+    }.onEach { it.isAccessible = true }
 
 private fun HookRuntime.locatePasskeyResolver(apkPaths: List<String>): Pair<Method, String> {
-    val primary = findMethods(apkPaths, PASSKEY_PRIMARY, PASSKEY_SIGNATURE)
-    val alt = if (primary.isEmpty()) {
-        findMethods(apkPaths, PASSKEY_ALT, PASSKEY_SIGNATURE)
-    } else {
-        emptyList()
-    }
-    val first = preferPrimaryDexCandidates(primary, alt)
-    val fallback = if (first.isEmpty()) {
-        findMethods(apkPaths, PASSKEY_FALLBACK, PASSKEY_SIGNATURE)
-    } else {
-        emptyList()
-    }
-    val errorOnly = if (first.isEmpty() && fallback.isEmpty()) {
-        findMethods(apkPaths, PASSKEY_ERROR, PASSKEY_SIGNATURE)
-    } else {
-        emptyList()
-    }
-    val matches = preferPrimaryDexCandidates(first, preferPrimaryDexCandidates(fallback, errorOnly))
-    val label = when {
-        primary.isNotEmpty() -> "primary"
-        alt.isNotEmpty() -> "alt"
-        fallback.isNotEmpty() -> "fallback"
-        errorOnly.isNotEmpty() -> "error"
-        else -> "none"
-    }
+    val tierResults = findMethodsByTiers(apkPaths, PASSKEY_TIERS, PASSKEY_SIGNATURE)
+    val first = preferPrimaryDexCandidates(tierResults[0], tierResults[1])
+    val matches = preferPrimaryDexCandidates(first, preferPrimaryDexCandidates(tierResults[2], tierResults[3]))
+    val label = PASSKEY_LABELS.indices.firstOrNull { tierResults[it].isNotEmpty() }
+        ?.let { PASSKEY_LABELS[it] } ?: "none"
     bootLog(api, "通行密钥 DEX 候选：$label=${matches.size}，APK=${apkPaths.size}")
     check(matches.size == 1) { "允许列表来源解析器候选数为 ${matches.size}（$label），拒绝猜测" }
     val resolver = resolveMethod(loader, matches.single())

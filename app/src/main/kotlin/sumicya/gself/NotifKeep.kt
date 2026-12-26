@@ -20,8 +20,8 @@ internal fun HookRuntime.installNotificationHook() {
 
     hook(target) { chain ->
         val args = chain.args
-        val reason = args.getOrNull(reasonIndex) as? Int
-        if (!shouldKeepNotification(reason ?: -1)) {
+        val reason = args.getOrNull(reasonIndex) as? Int ?: return@hook chain.proceed()
+        if (!shouldKeepNotification(reason)) {
             chain.proceed()
         } else {
             val packageName = args.getOrNull(packageIndex) as? String

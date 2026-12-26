@@ -33,7 +33,7 @@ internal fun HookRuntime.installOplusWakeLock() {
 
     val constructors = owner.declaredConstructors
     check(constructors.isNotEmpty()) { "${owner.name} 缺少构造器" }
-    hookAll(constructors.asList()) { _, chain ->
+    hookAll(constructors.asList()) { chain ->
         chain.proceed()
         chain.thisObject?.let { OplusRuntime.registerWakeLock(it) }
         null
@@ -69,18 +69,26 @@ internal fun HookRuntime.installOplusProxyBroadcast() {
         it.returnType.isEnum && it.parameterTypes.contentEquals(expected)
     }
     check(targets.isNotEmpty()) { "${owner.name}#shouldProxy 的 8 参签名不匹配" }
-    for (target in targets) {
-        val notInclude = enumConstant(target.returnType, "NOT_INCLUDE") ?: continue
-        hook(target) { chain ->
-            val args = chain.args
-            val intent = args[0] as? Intent
-            val callerUid = args[2] as? Int
-            val targetPackage = args[5] as? String
-            val action = args[6] as? String
-            val appId = if (callerUid != null && Push.isPush(action)) PackageFacts.gmsAppId() else -1
-            if (callerUid != null &&
-                Push.shouldBypassProxy(callerUid, appId, action, Push.targetOf(intent), targetPackage)
-            ) notInclude else chain.proceed()
+    val hookTargets = targets.mapNotNull { target ->
+        enumConstant(target.returnType, "NOT_INCLUDE")?.let { target to it }
+    }
+    check(hookTargets.isNotEmpty()) { "${owner.name}#shouldProxy 缺少 NOT_INCLUDE 枚举项" }
+    transaction {
+        for ((target, notInclude) in hookTargets) {
+            hook(target) { chain ->
+                val args = chain.args
+                val action = args[6] as? String
+                if (!Push.isPush(action)) return@hook chain.proceed()
+                val callerUid = args[2] as? Int ?: return@hook chain.proceed()
+                val targetPackage = args[5] as? String
+                if (targetPackage.isNullOrEmpty()) return@hook chain.proceed()
+                val intent = args[0] as? Intent
+                if (Push.shouldBypassProxy(callerUid, PackageFacts.gmsAppId(), action, Push.targetOf(intent), targetPackage)) {
+                    notInclude
+                } else {
+                    chain.proceed()
+                }
+            }
         }
     }
 
@@ -98,12 +106,12 @@ internal fun HookRuntime.installHansGmsRestrictions() {
     val observerTargets = listOf("registerGmsRestrictObserver", "updateGmsRestrict").flatMap { name ->
         methods(owner, name) { it.returnType == Void.TYPE }.ifEmpty { error("$HANS#$name 不存在") }
     }
-    hookAll(observerTargets) { _, _ -> null }
+    hookAll(observerTargets) { null }
 
     val gmsRestricted = methods(owner, "isGmsRestricted") {
         it.returnType == Boolean::class.javaPrimitiveType
     }
-    if (gmsRestricted.isNotEmpty()) hookAll(gmsRestricted) { _, _ -> false }
+    if (gmsRestricted.isNotEmpty()) hookAll(gmsRestricted) { false }
 
     val dbConfig = optionalType(HANS_DB_CONFIG)
     if (dbConfig != null) {
@@ -123,7 +131,7 @@ internal fun HookRuntime.installHansGmsStrategyOverride() {
     if (checks.isEmpty()) {
         throw HookSkipped("当前 ROM 无 isGoogleRestricInfoOn(int)")
     }
-    hookAll(checks) { _, _ -> false }
+    hookAll(checks) { false }
 }
 
 internal fun HookRuntime.installGoogleFirewall() {
@@ -135,10 +143,11 @@ internal fun HookRuntime.installGoogleFirewall() {
 
     hook(target) { chain ->
         val args = chain.args
-        val uid = args.getOrNull(1) as? Int
         val rule = args.getOrNull(2) as? Int
+        if (rule != FIREWALL_REJECT) return@hook chain.proceed()
+        val uid = args.getOrNull(1) as? Int
+        if (uid == null || uid < 0) return@hook chain.proceed()
         if (
-            uid != null && rule != null &&
             shouldDropGoogleFirewallReject(
                 uid, rule, PackageFacts.googleAppIds(), PackageFacts.batterySwitchesUnavailable(),
             )
@@ -166,7 +175,7 @@ private fun HookRuntime.hookFcmBoolean(
         check(!required) { "${owner.name}#${names.joinToString("/")} 不存在" }
         return
     }
-    hookAll(targets) { _, chain ->
+    hookAll(targets) { chain ->
         if (trustedFcmArguments(this, chain.args)) whenTrusted else chain.proceed()
     }
 }

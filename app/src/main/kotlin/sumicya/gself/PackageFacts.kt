@@ -15,7 +15,7 @@ private val FCM_FIX_PACKAGES = listOf(
 )
 
 internal fun hasFcmFix(): Boolean =
-    FCM_FIX_PACKAGES.any { PackageFacts.packageUid(it)?.let { uid -> uid >= 0 } == true }
+    FCM_FIX_PACKAGES.any { PackageFacts.packageUid(it) != null }
 
 internal val GOOGLE_CORE_PACKAGES = setOf(
     GMS, "com.google.android.gsf", "com.android.vending", "com.google.android.configupdater",

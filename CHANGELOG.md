@@ -1,3 +1,21 @@
+## 重构：收敛热路径开销，通行密钥 DEX 扫描改为单遍惰性解析（2026-12-26）
+
+- **触发需求**：用户要求重构 Gself。
+- **四问**：顶尖实践还会补什么：热路径先做零反射／零哈希快路拒掉普通调用，安装期与运行期负结果都缓存，多级回退扫描合为单遍并惰性解码；原始材料：基线 `7c8df0524db141d962261b879e5326e7f7fee532` 的 18 个主 Kotlin 文件、15 个测试文件、`CHANGELOG.md` 历史恢复记录与 `selfs` 规范 `3ce75cb9ed20899662384d3d999b77cc3b36340b`；方法：逐文件消除 `system_server` 热路径的 Map 查找、原子递增、重复 `Push.isPush`／反射与 `WeakReference` 查询分配，并把 `Passkey` 的 5 遍 GMS APK 读取压成 1 遍；外部指标：`deadcode.py`／`check.py`／`test_version_source.py` 全过、GitHub Actions 全部 JUnit 单测（含 `HotPathTest` 与新增 `DexScannerTest` 多级优先级／子串防误匹配用例）与 `apkcheck.py` 产物核验。
+- **事实与变更内容**：
+  - `app/src/main/kotlin/sumicya/gself/HookRuntime.kt`：`hookHits`（每次调用做 `ConcurrentHashMap.getOrPut` 与 `AtomicInteger.incrementAndGet`）改为安装期取一次 `AtomicBoolean` 并先做易失读，保持按 `类#方法名` 只记首次命中；`field` 改为带 `FieldSlot(null)` 负缓存的 `findField`，避免缺失字段重复抛 `NoSuchFieldException` 并重扫继承链；`hookAll` 去掉未使用的 `Executable` 参数；`HookBatch.rollback()` 同步从 `retainedHooks` 移除已回滚句柄，正常安装的句柄强持保留不变。
+  - `app/src/main/kotlin/sumicya/gself/Broadcast.kt`：`entry` 与 `locked` 合进同一 `targets` 与同一 `transaction`，消除半挂载风险；每个 Hook 直接捕获 `intentIndex` 与 `stage`，去掉每条广播的 `LinkedHashMap` 查找；非推送且非限制广播立即返回 `chain.proceed()`；`Binder.getCallingUid()` 仅在 `callerUidOf` 未取得有效 UID 时调用。
+  - `app/src/main/kotlin/sumicya/gself/BroadcastPolicy.kt`：`callerUidOf` 抽取 `broadcastRecordUid`，在 0/1 个 `BroadcastRecord` 常见场景只扫一遍 `args`；`trustedFcmArguments` 先判 `Push.isPush(action)` 再做 `targetOf`／`callerUidOf`／`gmsAppId`，且仅在无直接 `Intent` 参数时反射读 `BroadcastRecord.intent`；`intentParameterIndex` 改为直接比较 `Intent::class.java`。
+  - `app/src/main/kotlin/sumicya/gself/OplusHooks.kt`：`shouldProxy` 先判 `Push.isPush(action)` 与非空 `targetPackage` 再读 `targetOf`/`gmsAppId`，缺少 `NOT_INCLUDE` 枚举项时显式失败并放入 `transaction`；`setFirewallUidRuleForNetworkType` 先判 `rule == FIREWALL_REJECT` 且 `uid >= 0` 再读 Google 包缓存；各 `hookAll` 调用方去掉冗余 `_` 参数。
+  - `app/src/main/kotlin/sumicya/gself/OplusPolicy.kt`：把签名 `Class<*>` 数组提到循环外，消除逐方法分配。
+  - `app/src/main/kotlin/sumicya/gself/Dex.kt` 与 `app/src/main/kotlin/sumicya/gself/Passkey.kt`：新增 `findMethodsByTiers`，把 `Passkey` 的 4 遍分级扫描合为 1 遍并共享去重后的 UTF-8 字节探测与最高命中级别剪枝；`passkeyClassResolvers` 直接读 `resolver.declaringClass.declaredMethods`（排除 abstract/native/static），消除第 5 遍 GMS APK 重扫；DEX 解析改为 `DexCursor`、精确尺寸 ZIP 读取、独立空终止串 ID 查找、惰性 string/type/proto 解码及单串／位掩码 `const-string` 校验（无 `Uleb` 与 `HashSet` 分配）；移除仅被测试调用的 `findMethods`／`findMethodsInDex`。
+  - `app/src/main/kotlin/sumicya/gself/WeakIdentityMap.kt`：`get`/`remove` 改用受 `@Synchronized` 保护并在 `finally` 置空的可复用 `LookupKey`，不再为每次查询分配 `WeakReference`。
+  - `app/src/main/kotlin/sumicya/gself/LogGate.kt`、`PackageFacts.kt`、`NotifKeep.kt`：`FirstN.allow()` 先读 `count.get() < limit` 避免超限后继续原子写与整数溢出；`hasFcmFix()` 去掉与 `packageUid` 重复的非负判断；`NotifKeep` 对 null reason 早退。
+  - `app/src/test/kotlin/sumicya/gself/DexScannerTest.kt`：改走真实入口 `findMethodsByTiers`，保留全部原断言并新增单遍高优先级覆盖与子串防误匹配 2 个用例。
+- **行数与门禁（采样 2026-12-26 14:00 +08:00，基线 `7c8df0524db141d962261b879e5326e7f7fee532`）**：主码 1,435→1,634（+199，其中 `Dex.kt` 271→420 换取 GMS 单遍扫描与惰性零分配解析；`Passkey.kt` 111→94），测试 906→930（+24），合计 2,341→2,564（+223），`@Test` 69→71（+2）。本地门禁 `python3 tools/deadcode.py`（0 处）、`/usr/bin/python3 tools/check.py`（0 处）、`python3 tools/test_version_source.py`（11 OK）、`python3 -m py_compile tools/*.py`、`git diff --check` 全部通过；本地 `./gradlew` 因 Maven Central 返回 HTTP 429 未跑通，单测与 APK 由 Actions 验收。
+- **分支**：`main`，基线 `7c8df05`；Actions 产物号与单测结果随后补记。
+- **待真机复核**：GMS 冷启动耗时（`Passkey` 单遍扫描）、FCM 放行与 `trustedFcmArguments` 早退、Oplus 广播代理与防火墙。
+
 ## 诊断：现在「没用了」的可追溯原因与证据边界（2026-12-26）
 
 - **触发需求**：用户指出「未发现功能恢复的可能」，要求查 CHANGELOG 找现在没用的原因。
