@@ -8,7 +8,7 @@
   - 15:31 只有 `Hook 命中：odh#odh`（构造器），没有 `通行密钥解析器首次命中`；设置页不触发，仍未用 WebAuthn 验证。
 - **结论**：新包的 FCM 放行路径、通知保留、ColorOS 清除都有真机执行证据，不是「功能全没了」；通行密钥仍是「已安装、未验证」；Gboard 不在当前 main，日志里的 Gboard 读数不能算到 269／270 头上。
 - **变更内容**：无代码变更；本条只记录证据边界，供后续诊断引用。
-- **验收**：`check.py` 0 处、`git diff --check` 通过。
+- **验收**：`gh run view 51923876843 -R Sumicya/Gself` 预期 `completed success`；`check.py` 0 处、`git diff --check` 通过。
 - **分支**：`main`，基线 `1ba3124`；仅文档变更。
 
 ## 修复：FCM 修复模块检测把未安装包当成已安装（2026-12-26）
@@ -18,6 +18,7 @@
 - **变更内容**：新增 `isInstalledUid(uid) = uid != null && uid >= 0`；`hasFcmFix(uidOf = PackageFacts::packageUid)` 只用它判断；`PackageFactsTest` 增加 `null`、`-1`、有效 UID 三例。
 - **验收**：本地 `test` 77 单测、0 失败、0 跳过；`assembleDebug` 与 `apkcheck.py` 通过（APK 87,292／150,000 B、dex 65,288／100,000 B、原生 0、条目 13）；`check.py` 0 处。
 - **分支与产物**：`main`，基线 `55cfc63`；提交 `1ba3124`；Actions run `51923876843`（`#271`）全绿；产物 `Gself-26.12.26.4.271`（artifact `17902198797`，zip `51,007 B`），下载后 `apkcheck.py` 复核通过：APK `87,296/150,000 B`、dex `65,288/100,000 B`、原生 `0/0`、条目 13、versionCode `271`。
+- **产物获取**：任意目录执行 `gh run download 51923876843 -R Sumicya/Gself -n Gself-26.12.26.4.271 -D /storage/emulated/0/Download`，预期得到 `/storage/emulated/0/Download/Gself-26.12.26.4.271.apk`（artifact zip `51,007 B`）。
 - **待真机复核**：system_server 启动时若未装三个 FCM 修复包，日志不应出现「另有 FCM 修复模块已安装」。
 
 ## 纠正：恢复 55cfc63 截断的变更历史（2026-12-26）
