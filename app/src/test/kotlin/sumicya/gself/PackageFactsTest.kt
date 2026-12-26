@@ -1,7 +1,9 @@
 package sumicya.gself
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PackageFactsTest {
@@ -27,6 +29,13 @@ class PackageFactsTest {
         cached.invalidate()
         assertEquals(false, cached.get())
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun fcmFixRequiresAnInstalledUid() {
+        assertFalse(hasFcmFix { null })
+        assertFalse(hasFcmFix { -1 })
+        assertTrue(hasFcmFix { 10123 })
     }
 
     @Test

@@ -14,8 +14,10 @@ private val FCM_FIX_PACKAGES = listOf(
     "io.github.zopulus.ffc",
 )
 
-internal fun hasFcmFix(): Boolean =
-    FCM_FIX_PACKAGES.any { PackageFacts.packageUid(it) != null }
+internal fun hasFcmFix(uidOf: (String) -> Int? = PackageFacts::packageUid): Boolean =
+    FCM_FIX_PACKAGES.any { isInstalledUid(uidOf(it)) }
+
+internal fun isInstalledUid(uid: Int?): Boolean = uid != null && uid >= 0
 
 internal val GOOGLE_CORE_PACKAGES = setOf(
     GMS, "com.google.android.gsf", "com.android.vending", "com.google.android.configupdater",
