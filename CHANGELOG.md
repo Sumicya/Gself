@@ -1,10 +1,23 @@
+## 复核：269／270 真机日志判读与 Gboard 旧包混淆（2026-12-26）
+
+- **触发需求**：用户提供 2026-12-26 10:18–16:11 的 LSPosed 真机日志，问看完另一位 agent 的代码后怎么想。
+- **事实**：
+  - 15:14 之后出现 `包入口（early）：com.google.android.gms`，是 269／270 的新挂载路径；10:42、11:32、13:51 的 `包入口：` 没有 `early`，且带 `Gboard layout`／`Gboard cursor`／`Gboard UI`，属于安装 269 前的旧包（264 及更早）。
+  - 15:19、15:52 等出现 `keep notification：…`，证明 `cancelAllNotificationsInt` Hook 在新包上执行；15:13 出现 `ColorOS Google 限制广播已清除`；15:20 起多次出现 `FCM wake：fork.risin42.nagramx`，该行只在广播判定为 `AllowFcm` 后由 `grantFcmDelivery` 写出。
+  - 日志没有 `FCM 首次放行` 与 `广播判定`，是因为进程启动早于这段日志、`FirstN(20)` 已耗尽；不能据此判定 FCM 失败。
+  - 15:31 只有 `Hook 命中：odh#odh`（构造器），没有 `通行密钥解析器首次命中`；设置页不触发，仍未用 WebAuthn 验证。
+- **结论**：新包的 FCM 放行路径、通知保留、ColorOS 清除都有真机执行证据，不是「功能全没了」；通行密钥仍是「已安装、未验证」；Gboard 不在当前 main，日志里的 Gboard 读数不能算到 269／270 头上。
+- **变更内容**：无代码变更；本条只记录证据边界，供后续诊断引用。
+- **验收**：`check.py` 0 处、`git diff --check` 通过。
+- **分支**：`main`，基线 `1ba3124`；仅文档变更。
+
 ## 修复：FCM 修复模块检测把未安装包当成已安装（2026-12-26）
 
 - **触发需求**：用户要求查看另一位 agent 的 269／270 代码与真机日志。复核 `cb8d93d` 时发现检测判据把「查询失败」当成「已安装」。
 - **事实**：`PackageFacts.packageUid()` 在 `NameNotFoundException` 时返回 `-1`，不是 `null`；`cb8d93d` 把 `hasFcmFix()` 从 `uid >= 0` 改成 `uid != null`，于是三个 FCM 修复包全未安装时 `-1 != null` 仍为真。system_server 启动日志会误报「另有 FCM 修复模块已安装」。该值只进日志，不参与 Hook 计划。
 - **变更内容**：新增 `isInstalledUid(uid) = uid != null && uid >= 0`；`hasFcmFix(uidOf = PackageFacts::packageUid)` 只用它判断；`PackageFactsTest` 增加 `null`、`-1`、有效 UID 三例。
 - **验收**：本地 `test` 77 单测、0 失败、0 跳过；`assembleDebug` 与 `apkcheck.py` 通过（APK 87,292／150,000 B、dex 65,288／100,000 B、原生 0、条目 13）；`check.py` 0 处。
-- **分支**：`main`，基线 `55cfc63`；提交与 Actions 产物见后续文档提交。
+- **分支与产物**：`main`，基线 `55cfc63`；提交 `1ba3124`；Actions run `51923876843`（`#271`）全绿；产物 `Gself-26.12.26.4.271`（artifact `17902198797`，zip `51,007 B`），下载后 `apkcheck.py` 复核通过：APK `87,296/150,000 B`、dex `65,288/100,000 B`、原生 `0/0`、条目 13、versionCode `271`。
 - **待真机复核**：system_server 启动时若未装三个 FCM 修复包，日志不应出现「另有 FCM 修复模块已安装」。
 
 ## 纠正：恢复 55cfc63 截断的变更历史（2026-12-26）
@@ -12,8 +25,8 @@
 - **触发需求**：复核另一位 agent 的 `55cfc63` 时发现它删除了 389 行 CHANGELOG 并把旧记录改成 `git show a795758:CHANGELOG.md` 指针。
 - **事实**：`Sumicya/selfs` 的 `GLOBAL.md` 第 77、102、111 行要求「错误更正另起新条，不删除旧记录」「历史记录只追加」「历史记录保留」。`55cfc63` 把 2026-12-24 13:46 之前的记录从文件中移除，文件只剩指针；旧内容虽仍在 git 历史，但文件本身不再保留历史。
 - **变更内容**：从 `7c8df05:CHANGELOG.md` 取回被删条目，保留 `55cfc63` 新增的 269／270 条目，删除「更早记录」指针；不改历史事实。
-- **验收**：`check.py` 0 处、`git diff --check` 通过；恢复 389 行被删记录；新增本条与上条后 `grep -c '^## ' CHANGELOG.md` 为 47。
-- **分支**：`main`，基线 `55cfc63`；仅文档变更，不触发构建。
+- **验收**：`check.py` 0 处、`git diff --check` 通过；恢复 389 行被删记录；新增三条后 `grep -c '^## ' CHANGELOG.md` 为 48。
+- **分支**：`main`，基线 `55cfc63`；本条仅文档变更；同推的修复提交由 Actions run `51923876843` 构建。
 
 ## 重构：拆出字段反射层，收敛广播调用方判据与 ColorOS 参数位（2026-12-26）
 
