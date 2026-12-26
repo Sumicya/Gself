@@ -13,7 +13,7 @@
   - `app/src/main/kotlin/sumicya/gself/LogGate.kt`、`PackageFacts.kt`、`NotifKeep.kt`：`FirstN.allow()` 先读 `count.get() < limit` 避免超限后继续原子写与整数溢出；`hasFcmFix()` 去掉与 `packageUid` 重复的非负判断；`NotifKeep` 对 null reason 早退。
   - `app/src/test/kotlin/sumicya/gself/DexScannerTest.kt`：改走真实入口 `findMethodsByTiers`，保留全部原断言并新增单遍高优先级覆盖与子串防误匹配 2 个用例。
 - **行数与门禁（采样 2026-12-26 14:00 +08:00，基线 `7c8df0524db141d962261b879e5326e7f7fee532`）**：主码 1,435→1,634（+199，其中 `Dex.kt` 271→420 换取 GMS 单遍扫描与惰性零分配解析；`Passkey.kt` 111→94），测试 906→930（+24），合计 2,341→2,564（+223），`@Test` 69→71（+2）。本地门禁 `python3 tools/deadcode.py`（0 处）、`/usr/bin/python3 tools/check.py`（0 处）、`python3 tools/test_version_source.py`（11 OK）、`python3 -m py_compile tools/*.py`、`git diff --check` 全部通过；本地 `./gradlew` 因 Maven Central 返回 HTTP 429 未跑通，单测与 APK 由 Actions 验收。
-- **分支**：`main`，基线 `7c8df05`；Actions 产物号与单测结果随后补记。
+- **分支与产物**：`main`，基线 `7c8df05`，提交 `cb8d93d5e298202e9e4c0820d488f5a1cf74a901` 推送 `origin/main`；Actions run `51906369874`（`#269`）全绿（`构建` 50s、`清理` 6s，`BUILD SUCCESSFUL in 34s`，0 告警，71 单测全过，`HotPathTest total: 64 B`、阳性对照 `2264568 B`）。产物 `Gself-26.12.26.2.269`（artifact `17895199801`，zip `50,896 B`），下载后本地 `wc -c` 与 `apkcheck.py` 复核通过：APK `87,104/150,000 B`（改前 `85,504 B`，`+1,600 B`）、dex `65,100/100,000 B`（改前 `63,500 B`，`+1,600 B`）、原生 `0/0`、条目 13、许可随包 True、versionCode `269`、去号哈希 `d154473a1969e2d37b7c117ac3ac4884b56fad46ff44a4f4258e0062562a2072`。
 - **待真机复核**：GMS 冷启动耗时（`Passkey` 单遍扫描）、FCM 放行与 `trustedFcmArguments` 早退、Oplus 广播代理与防火墙。
 
 ## 诊断：现在「没用了」的可追溯原因与证据边界（2026-12-26）
