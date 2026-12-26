@@ -8,7 +8,7 @@
   - `Broadcast.kt`：`Ignore` 已在前面早退，回调里不可达的 `Ignore -> Unit` 分支删除，改为放行／清除两分支；清除限制广播的执行体抽成 `clearGoogleRestriction`，与 `grantFcmDelivery` 对称。
   - `OplusHooks.kt`：`shouldProxy` 的 8 参签名与防火墙 3 参签名在安装时已按类型校验，回调里的 0／2／5／6 与 1／2 改为具名下标。
   - 新增 `FieldAccessTest` 5 例：继承链、运行期类型、非 int 字段、缺失字段负缓存、同名字段遮蔽。
-- **行数与门禁（采样 2026-12-26，基线 `1a16cc2`）**：主码 1,641→1,646（+5；新增 `FieldAccess.kt` 40 行，`HookRuntime.kt` -33 行），测试 930→980（+50），合计 2,571→2,626（+55），`@Test` 71→76（+5）。`deadcode.py`（0 处）、`test_version_source.py`（11 OK）、`python3 -m py_compile tools/*.py`、`git diff --check` 通过；`check.py` 在本机跑到 `releases()` 时因缺 `gh` 中断，此前的 workflow／行数契约／脚本位置／文档项均无问题，Release 0、tag 0 由 GitHub API 复核，号源契约由 `test_version_source.py` 覆盖，CI 会跑完整 `check.py`。76 单测全过（`HotPathTest total: 64 B`，阳性对照 `2,265,448 B`）。
+- **行数与门禁（采样 2026-12-26，基线 `1a16cc2`）**：主码 1,641→1,648（+7；新增 `FieldAccess.kt` 40 行，`HookRuntime.kt` -33 行，`BroadcastPolicy.kt` -10 行），测试 930→980（+50），合计 2,571→2,628（+57），`@Test` 71→76（+5）。`deadcode.py`（0 处）、`test_version_source.py`（11 OK）、`python3 -m py_compile tools/*.py`、`git diff --check` 通过；`check.py` 在本机跑到 `releases()` 时因缺 `gh` 中断，此前的 workflow／行数契约／脚本位置／文档项均无问题，Release 0、tag 0 由 GitHub API 复核，号源契约由 `test_version_source.py` 覆盖，CI 会跑完整 `check.py`。76 单测全过（`HotPathTest total: 64 B`，阳性对照 `2,265,448 B`）。
 - **分支与产物**：`main`，基线 `1a16cc2`；提交 `93b5225` 推送 `origin/main`；Actions run `51917666218`（`#270`）全绿；产物 `Gself-26.12.26.3.270`（artifact `17899659666`，zip `50,929 B`），CI 的 `apkcheck.py` 通过；本机无 `gh` 凭据，未再下载 APK 复核体积。
 - **待真机复核**：广播调用方 UID 顺序未变，仍需真实 FCM 验证 ProcessRecord 优先与 `Binder.getCallingUid()` 回退；Oplus 广播代理与防火墙只改参数位命名，真机行为应与上一版一致。
 
