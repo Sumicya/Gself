@@ -1,3 +1,19 @@
+## 诊断：现在「没用了」的可追溯原因与证据边界（2026-12-26）
+
+- **触发需求**：用户指出「未发现功能恢复的可能」，要求查 CHANGELOG 找现在没用的原因。
+- **事实**：
+  - 最后一次有 FCM 真机成功读数的版本是 8.240（提交 `7fba1a9`，2026-12-22 14:18，artifact `17556966307`）：CHANGELOG 原文「system_server 八组…FCM 首次放行记录出现」。
+  - 12-23 的 `c4cd46d` 在 `hasFcmFix()` 为真时过滤「OplusProxyWakeLock 解冻／Oplus 自启动 FCM 闸门／Oplus 广播代理」三组，并让 `Broadcast` 对 FCM 推送直接 `Ignore`。250 版（artifact `17753437467`）包含该提交，250 真机日志正好没有 `FCM 首次放行`／`keep notification`。
+  - `b1e7612` 在 250 产物之后才去掉该门控；256（artifact `17756860019`）仍无 FCM 行，原因是当时没有真实推送，且 `eventLog` 还不写模块日志，`dc749a1` 才补上。
+  - 12-24 的 `c6cfb37` 又撤回 `retainedHooks`、通行密钥同类候选与 FCM 模块检测；`fc1d484` 在 264 恢复。252 到 263 因此缺少 250 已有的句柄强持与同类候选。
+  - 266 删除 Gboard 是用户主动要求；Gboard 是 12-24 日志里唯一有查询／UI／配置成功读数的功能。
+  - `git diff 7fba1a9 HEAD` 显示：除 Gboard 外，8.240 的 system_server 各 Hook 与通行密钥 Hook 都还在，没有第二处仍缺失的功能。
+- **结论**：现在没用的可追溯原因有两处：`c4cd46d` 的 FCM 门控拦住推送，`c6cfb37` 撤回句柄强持与通行密钥同类候选；两处都已在 264 恢复。8.240 之后没有新的 FCM 真机成功读数，因此当前「没恢复」是证据缺口，不是代码里还有被删掉的功能。Gboard 已按 12-24 的决定移除。
+- **变更内容**：`docs/probe.md` 把过期的 `广播入口：…`／`包入口：…` 改成当前实际日志 `广播 Hook：entry=…，locked=…，去优化 …`／`包入口（early）：…`，并在两条采集命令中加入 `广播 Hook`。无代码变更。
+- **验收**：`check.py` 问题 0 处，`git diff --check` 通过；产物沿用 `Gself-26.12.26.1.268`（artifact `17882985749`）。
+- **分支**：`main`，基线 `d77a160`；诊断与文档提交随后推送。
+- **待真机复核**：装 `Gself-26.12.26.1.268`，发真实 FCM 后抓 `广播 Hook|广播判定|FCM 首次放行|Hook 命中`。若只有 `广播判定[entry]：… -> 忽略`，按其中的 `target` 与 `uid` 回查 `Push.isTrustedFcm`；若连 `广播判定` 都没有，先看 `Hook 命中` 与 `注入：system`。
+
 ## 重构：统一调用方判据与可选类探测，收敛 Oplus Hook 重复（2026-12-25）
 
 - **触发需求**：用户要求「重构并遵守规范」。
@@ -10,8 +26,8 @@
   - `GOOGLE_CORE_PACKAGES` 收敛到 `PackageFacts.kt` 一处；广播入口类每次安装只解析一次；推送目标在判定与日志间只算一次。
   - 删除只为 `requireBroadcastHookCount` 存在的 1 个测试与其 `assertThrows` 导入。
   - `.gitignore` 忽略本地代理记忆目录 `.openhands/`，保持工作树干净。
-- **验收**：`git diff --check`、`python3 -m py_compile tools/*.py`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）通过；`./gradlew --no-daemon -PversionName=26.12.25.1.1 -PversionCode=1 test assembleDebug` 通过（69 单测、0 失败、0 跳过）；`apkcheck.py` 通过（APK 85,504／150,000、dex 63,500／100,000、原生 0、条目 13）。主码 1,484→1,435（-49），测试 914→906（-8），合计 2,398→2,341（-57）。
-- **分支**：`main`，基线 `d77a160`；本轮仅本地修改与验证，未推送，Actions 与产物未产生。
+- **验收**：`git diff --check`、`python3 -m py_compile tools/*.py`、`check.py`（0 处）、`deadcode.py`（0 处）、`test_version_source.py`（OK）通过；本地 `./gradlew --no-daemon -PversionName=26.12.25.1.1 -PversionCode=1 test assembleDebug` 通过（69 单测、0 失败、0 跳过），`apkcheck.py` 通过（APK 85,504／150,000、dex 63,500／100,000、原生 0、条目 13）。主码 1,484→1,435（-49），测试 914→906（-8），合计 2,398→2,341（-57）。
+- **分支**：`main`，基线 `d77a160`；提交 `9de111b` 推送 `origin/main`，Actions run `51872975860` 全绿，产物 `Gself-26.12.26.1.268`（artifact `17882985749`，APK 85,504 B、dex 63,500 B、versionCode 268）。产物下载后 `apkcheck.py` 复核通过。
 - **待真机复核**：Oplus 自启动与广播代理闸门、FCM 放行；`trustedFcmArguments` 的调用方 UID 顺序改为 ProcessRecord 优先，若真机日志出现本该放行的推送被判「忽略」，按此条回查。
 
 ## 移除：Gboard 剪贴板功能（2026-12-24）

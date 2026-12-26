@@ -16,7 +16,7 @@ su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ## 2. 一次收集 Hook 安装结果
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS' /data/adb/lspd/log/modules_*.log | tail -160"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
 
 `注入：<进程名>` 说明模块被注入到哪个进程——宿主进程完全没有这一行时，后面的 Hook 日志一概不会出现（先查 LSPosed 作用域与宿主是否重启）。`Hook 命中：类#方法` 是 Hook 真正被调用过的证据；`广播判定：…` 记录每条推送被判成放行／忽略及原因。
@@ -26,8 +26,8 @@ su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 
 | 功能组 | 应看到的记录 |
 | --- | --- |
 | system_server 入口 | `Gself system_server：Android … / API …` |
-| 包入口 | GMS 加载时出现 `包入口：包名` |
-| AMS 广播链 | `已安装：AMS FCM 广播与 ColorOS 限制广播`、`广播入口：BroadcastController，已挂载`（或 AMS fallback） |
+| 包入口 | GMS 加载时出现 `包入口（early）：包名` |
+| AMS 广播链 | `已安装：AMS FCM 广播与 ColorOS 限制广播`、`广播 Hook：entry=N，locked=M，去优化 K 个调用方`；收到推送时出现 `广播判定[entry]` 或 `广播判定[locked]` |
 | 通知保留 | `已安装：通知保留` |
 | Oplus 解冻 | `已安装：OplusProxyWakeLock 解冻`；真实调用后出现 `Oplus unfreeze 调用成功：包名` |
 | Oplus 自启动 | `已安装：Oplus 自启动 FCM 闸门` |
@@ -93,7 +93,7 @@ su -c "grep -ih 'keep notification' /data/adb/lspd/log/modules_*.log | tail -30"
 如果某组安装记录缺失，把以下输出完整贴回：
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播判定|FCM 首次放行|keep notification|通行密钥' /data/adb/lspd/log/modules_*.log | tail -200"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥' /data/adb/lspd/log/modules_*.log | tail -200"
 ```
 
 不要先清空 LSPosed 日志或改权限。日志文件由框架管理，直接读取即可。
