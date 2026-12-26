@@ -2,6 +2,7 @@ package sumicya.gself
 
 import android.content.Intent
 import android.os.Binder
+import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -81,7 +82,7 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
             if (!isPush && !isRestriction) return@hook chain.proceed()
 
             val pushTarget = if (isPush) Push.targetOf(intent) else null
-            val rawUid = callerUidOf(this@installBroadcastTargets, args)
+            val rawUid = callerUidOf(args)
             val callerUid = if (rawUid >= 0) rawUid else Binder.getCallingUid()
             val decision = decideBroadcast(
                 action = action,
@@ -108,25 +109,10 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
             val first = claimActiveIntent(activeIntents, intent)
             try {
                 if (first) {
-                    when (decision) {
-                        is BroadcastDecision.AllowFcm -> {
-                            val packageName = decision.packageName
-                            if (Push.needsFlag(decision.action, intent.flags)) {
-                                intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-                            }
-                            OplusRuntime.unfreeze(packageName)
-                            if (firstWakeLogged.compareAndSet(false, true)) {
-                                bootLog(api, "FCM 首次放行：$packageName（$action）")
-                            }
-                            if (wakeGate.hit() > 0) {
-                                eventLog("FCM wake：$packageName（$action）")
-                            }
-                        }
-                        BroadcastDecision.ClearGoogleRestriction -> {
-                            intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
-                            eventLog("ColorOS Google 限制广播已清除")
-                        }
-                        BroadcastDecision.Ignore -> Unit
+                    if (decision is BroadcastDecision.AllowFcm) {
+                        grantFcmDelivery(api, decision.packageName, decision.action, intent)
+                    } else {
+                        clearGoogleRestriction(intent)
                     }
                 }
                 chain.proceed()
@@ -135,4 +121,18 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
             }
         }
     }
+}
+
+// FCM 放行执行层：补 FLAG_INCLUDE_STOPPED_PACKAGES、触发 Oplus 解冻、记首次与限流事件；
+// 判定层见 decideBroadcast。只有判定放行后才进这里，不在每条广播的判据路径上。
+private fun grantFcmDelivery(api: XposedInterface, packageName: String, action: String?, intent: Intent) {
+    if (Push.needsFlag(action, intent.flags)) intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+    OplusRuntime.unfreeze(packageName)
+    if (firstWakeLogged.compareAndSet(false, true)) bootLog(api, "FCM 首次放行：$packageName（$action）")
+    if (wakeGate.hit() > 0) eventLog("FCM wake：$packageName（$action）")
+}
+
+private fun clearGoogleRestriction(intent: Intent) {
+    intent.putExtra(EXTRA_RESTRICT_ENABLE, false)
+    eventLog("ColorOS Google 限制广播已清除")
 }

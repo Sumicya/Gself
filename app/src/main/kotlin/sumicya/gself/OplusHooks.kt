@@ -11,6 +11,15 @@ private const val HANS_MANAGER = "com.android.server.am.OplusHansManager"
 private const val BROADCAST_PROXY_ACTION = "com.android.server.am.BroadcastProxyAction"
 private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManagementService"
 
+// shouldProxy 的 8 参签名固定为 (Intent, int, int, String, int, String, String, int)；
+// 参数位只在安装时按签名校验一次，回调里用具名下标取值。
+private const val PROXY_INTENT = 0
+private const val PROXY_CALLER_UID = 2
+private const val PROXY_TARGET_PACKAGE = 5
+private const val PROXY_ACTION = 6
+private const val FIREWALL_UID = 1
+private const val FIREWALL_RULE = 2
+
 // ColorOS 16/17 的包名在不同固件上搬过，按上游 fcmfix-coloros 的候选列表逐个探测。
 private val PROXY_WAKE_LOCK_CLASSES = listOf(
     "com.android.server.power.OplusProxyWakeLock",
@@ -77,12 +86,12 @@ internal fun HookRuntime.installOplusProxyBroadcast() {
         for ((target, notInclude) in hookTargets) {
             hook(target) { chain ->
                 val args = chain.args
-                val action = args[6] as? String
+                val action = args[PROXY_ACTION] as? String
                 if (!Push.isPush(action)) return@hook chain.proceed()
-                val callerUid = args[2] as? Int ?: return@hook chain.proceed()
-                val targetPackage = args[5] as? String
+                val callerUid = args[PROXY_CALLER_UID] as? Int ?: return@hook chain.proceed()
+                val targetPackage = args[PROXY_TARGET_PACKAGE] as? String
                 if (targetPackage.isNullOrEmpty()) return@hook chain.proceed()
-                val intent = args[0] as? Intent
+                val intent = args[PROXY_INTENT] as? Intent
                 if (Push.shouldBypassProxy(callerUid, PackageFacts.gmsAppId(), action, Push.targetOf(intent), targetPackage)) {
                     notInclude
                 } else {
@@ -143,9 +152,9 @@ internal fun HookRuntime.installGoogleFirewall() {
 
     hook(target) { chain ->
         val args = chain.args
-        val rule = args.getOrNull(2) as? Int
+        val rule = args.getOrNull(FIREWALL_RULE) as? Int
         if (rule != FIREWALL_REJECT) return@hook chain.proceed()
-        val uid = args.getOrNull(1) as? Int
+        val uid = args.getOrNull(FIREWALL_UID) as? Int
         if (uid == null || uid < 0) return@hook chain.proceed()
         if (
             shouldDropGoogleFirewallReject(
@@ -176,7 +185,7 @@ private fun HookRuntime.hookFcmBoolean(
         return
     }
     hookAll(targets) { chain ->
-        if (trustedFcmArguments(this, chain.args)) whenTrusted else chain.proceed()
+        if (trustedFcmArguments(chain.args)) whenTrusted else chain.proceed()
     }
 }
 

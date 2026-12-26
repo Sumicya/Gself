@@ -2,17 +2,10 @@ package sumicya.gself
 
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Executable
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
-
-private class FieldSlot(val field: Field?)
-
-private val reflectedFields = object : ClassValue<ConcurrentHashMap<String, FieldSlot>>() {
-    override fun computeValue(type: Class<*>): ConcurrentHashMap<String, FieldSlot> = ConcurrentHashMap()
-}
 
 // HookRuntime 只是每次安装时的局部对象；句柄若只挂在它身上，安装函数返回后可能被回收。
 private val retainedHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
@@ -27,17 +20,15 @@ internal inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> = try {
 }
 
 internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
-    fun install(name: String, block: HookRuntime.() -> Unit): Boolean = try {
+    // 安装结果只由日志表达：成功记「已安装」，HookSkipped 记「已跳过」，其余记 Hook 组失败。
+    fun install(name: String, block: HookRuntime.() -> Unit) = try {
         block()
         bootLog(api, "已安装：$name")
-        true
     } catch (skip: HookSkipped) {
         bootLog(api, "已跳过：$name（${skip.reason}）")
-        false
     } catch (error: Throwable) {
         if (error is VirtualMachineError || error is ThreadDeath) throw error
         bootError(api, name, error)
-        false
     }
 
     fun type(name: String): Class<*> = Class.forName(name, false, loader)
@@ -53,32 +44,6 @@ internal class HookRuntime(val api: XposedInterface, val loader: ClassLoader) {
         val found = methods(owner, name, accept)
         check(found.size == 1) { "${owner.name}#$name 匹配到 ${found.size} 个方法，拒绝猜测重载" }
         return found.single()
-    }
-
-    private fun findField(owner: Class<*>, name: String): Field? {
-        val cache = reflectedFields.get(owner)
-        cache[name]?.let { return it.field }
-        var current: Class<*>? = owner
-        while (current != null) {
-            current.declaredFields.firstOrNull { it.name == name }?.let {
-                it.isAccessible = true
-                val slot = FieldSlot(it)
-                return (cache.putIfAbsent(name, slot) ?: slot).field
-            }
-            current = current.superclass
-        }
-        cache.putIfAbsent(name, FieldSlot(null))
-        return null
-    }
-
-    fun value(instance: Any, name: String): Any? {
-        val field = findField(instance.javaClass, name) ?: return null
-        return runCatchingNonFatal { field.get(instance) }.getOrNull()
-    }
-
-    fun intValue(instance: Any, name: String): Int? {
-        val field = findField(instance.javaClass, name) ?: return null
-        return runCatchingNonFatal { field.getInt(instance) }.getOrNull()
     }
 
     fun parameterNames(target: Executable): Array<String?> =

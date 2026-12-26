@@ -22,5 +22,5 @@ internal object HookPlan {
     }
 }
 
-internal fun HookRuntime.installAll(groups: List<HookGroup>): Int =
-    groups.count { install(it.name, it.install) }
+internal fun HookRuntime.installAll(groups: List<HookGroup>) =
+    groups.forEach { install(it.name, it.install) }

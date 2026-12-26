@@ -50,9 +50,14 @@
       "limit": "唯一候选断言能阻止误 Hook，目标设备上的通行密钥流程验证仍是最终判据"
     },
     {
+      "path": "app/src/main/kotlin/sumicya/gself/DexFormat.kt",
+      "why": "DEX 字节原语、字符串表读取与 const-string 校验由本仓实现，测试 DEX 只覆盖单个 dex",
+      "limit": "多 dex、jumbo 字符串、非 ASCII 的 MUTF-8 串与真实 GMS DEX 仍需目标设备验证"
+    },
+    {
       "path": "app/src/main/kotlin/sumicya/gself/Dex.kt",
-      "why": "DEX 格式与 const-string 扫描由本仓实现，测试 DEX 只覆盖单个 dex",
-      "limit": "多 dex、jumbo 字符串、真实 GMS DEX 仍需目标设备验证；候选数不为 1 时该组跳过"
+      "why": "分级扫描与候选解析依赖 DEX 头偏移、method 表与 class_data 布局，宿主版本变化会改布局",
+      "limit": "候选数不为 1 时该组跳过；真实 GMS 的 tier 命中与反射还原仍需目标设备验证"
     },
     {
       "path": "app/src/main/kotlin/sumicya/gself/Broadcast.kt",
