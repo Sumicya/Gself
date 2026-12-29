@@ -16,7 +16,7 @@ su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ## 2. 一次收集 Hook 安装结果
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS|Oplus FCM 自绑定放行' /data/adb/lspd/log/modules_*.log | tail -160"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
 
 `注入：<进程名>` 说明模块被注入到哪个进程——宿主进程完全没有这一行时，后面的 Hook 日志一概不会出现（先查 LSPosed 作用域与宿主是否重启）。`Hook 命中：类#方法` 是 Hook 真正被调用过的证据；`广播判定：…` 记录每条推送被判成放行／忽略及原因。
@@ -35,6 +35,8 @@ su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 
 | Hans 限制 | `已安装：Hans GMS 观察器限制`；策略查询不可用时出现 `已跳过：Hans GMS 策略查询（原因）` |
 | Google 防火墙 | `已安装：Oplus Google 防火墙` |
 | GMS 通行密钥 | `已安装：Google 通行密钥解限`、`通行密钥解限 Hook 已安装` |
+
+`Oplus 闸门目标：类#方法(参数类型)` 是安装期打出的真实签名——`callerUid` 是 `ProcessRecord` 还是某个 `int` 参数，看这里就知道，不用猜。`Oplus 闸门[类#方法]：action=…，target=…，callerUid(args)=…，binder=…，trusted=…，处置=…` 是每条 FCM 相关调用时的判定探针：`trusted=false` 表示这道门没认这条推送、`处置=放行原逻辑`（即 ColorOS 会按它自己的规则拦）。`Oplus 服务闸门[…]/Oplus 广播代理判定：…` 同理。装上发一条真实 FCM，日志里最后一条 `trusted=false` 或 `allowed=false` 的闸门就是拦截点。
 
 通行密钥配置由内置 DEX 扫描器定位；日志出现 `候选数为 0` 或 `候选数为 N` 时，该组安装中止，其余 Hook 继续。
 
@@ -93,7 +95,7 @@ su -c "grep -ih 'keep notification' /data/adb/lspd/log/modules_*.log | tail -30"
 如果某组安装记录缺失，把以下输出完整贴回：
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|Oplus FCM 自绑定放行' /data/adb/lspd/log/modules_*.log | tail -200"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -200"
 ```
 
 不要先清空 LSPosed 日志或改权限。日志文件由框架管理，直接读取即可。

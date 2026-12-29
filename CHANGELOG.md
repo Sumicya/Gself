@@ -1,3 +1,12 @@
+## 诊断：给 Oplus 闸门加真机探针，打印真实签名与调用判定（2026-12-29）
+
+- **触发需求**：用户指出「还在猜」，要求上探针，用真机读数定位拦截点，不再靠推断。
+- **事实**：此前只有广播层 `广播判定`；Oplus 自启动/服务/代理闸门在 `trusted=false` 时静默放行，真机日志看不出是哪道门拦的、callerUid 取到多少、trusted 为何为 false。
+- **变更内容**：`OplusHooks.hookFcmBoolean` 改为逐目标安装：安装期打 `Oplus 闸门目标：类#方法(参数类型)`（暴露真实签名，`callerUid` 是 `ProcessRecord` 还是某个 `int` 参数一看便知），每次 FCM 相关调用打 `Oplus 闸门[类#方法]：action=…，target=…，callerUid(args)=…，binder=…，trusted=…，处置=…`（`FirstN(40)` 限流）；`installFcmSelfBindGate` 打 `Oplus 服务闸门目标/…：callerUid/targetUid/window/allowed`；`shouldProxy` 打 `Oplus 广播代理判定：…bypass`。`docs/probe.md` 采集命令与判读补上这些行。
+- **验收**：本地 `./gradlew -PversionName=26.12.29.2.1 -PversionCode=1 test` 通过（84 单测、0 失败）；`assembleDebug` 通过；`apkcheck.py` 通过；`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` 11 OK、`git diff --check` 通过。行数：主码 1,746→1,789（+43），测试不变 1,056，`@Test` 84。
+- **分支与产物**：`main`，基线 `05971ef`；推送后由 CI 出包（读数见本轮汇报）。
+- **待真机复核**：装新包发真实 FCM，`su -c "grep -ihE 'Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定|Oplus FCM 自绑定放行|广播判定' /data/adb/lspd/log/modules_*.log | tail -60"`。最后一条 `trusted=false`／`allowed=false` 的闸门即拦截点；据此再改判据，不再猜。
+
 ## 修复：补 FCM 投递窗口与目标应用自绑定放行（2026-12-29）
 
 - **触发需求**：用户要求「修到能用、不重构」，指出此前反复重构/写文档却没修好；并判定未修到能用。
