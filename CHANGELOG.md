@@ -4,7 +4,7 @@
 - **事实**：此前只有广播层 `广播判定`；Oplus 自启动/服务/代理闸门在 `trusted=false` 时静默放行，真机日志看不出是哪道门拦的、callerUid 取到多少、trusted 为何为 false。
 - **变更内容**：`OplusHooks.hookFcmBoolean` 改为逐目标安装：安装期打 `Oplus 闸门目标：类#方法(参数类型)`（暴露真实签名，`callerUid` 是 `ProcessRecord` 还是某个 `int` 参数一看便知），每次 FCM 相关调用打 `Oplus 闸门[类#方法]：action=…，target=…，callerUid(args)=…，binder=…，trusted=…，处置=…`（`FirstN(40)` 限流）；`installFcmSelfBindGate` 打 `Oplus 服务闸门目标/…：callerUid/targetUid/window/allowed`；`shouldProxy` 打 `Oplus 广播代理判定：…bypass`。`docs/probe.md` 采集命令与判读补上这些行。
 - **验收**：本地 `./gradlew -PversionName=26.12.29.2.1 -PversionCode=1 test` 通过（84 单测、0 失败）；`assembleDebug` 通过；`apkcheck.py` 通过；`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` 11 OK、`git diff --check` 通过。行数：主码 1,746→1,789（+43），测试不变 1,056，`@Test` 84。
-- **分支与产物**：`main`，基线 `05971ef`；推送后由 CI 出包（读数见本轮汇报）。
+- **分支与产物**：`main`，基线 `05971ef`；提交 `546c189` 已推送；Actions run `52531933430` 全绿，产物 `Gself-26.12.29.2.273`（zip `52,598 B`）。下载后 `apkcheck.py` 复核：APK `90,692/150,000 B`、dex `68,684/100,000 B`、原生 0、条目 13、versionName `26.12.29.2.273`、versionCode `273`。
 - **待真机复核**：装新包发真实 FCM，`su -c "grep -ihE 'Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定|Oplus FCM 自绑定放行|广播判定' /data/adb/lspd/log/modules_*.log | tail -60"`。最后一条 `trusted=false`／`allowed=false` 的闸门即拦截点；据此再改判据，不再猜。
 
 ## 修复：补 FCM 投递窗口与目标应用自绑定放行（2026-12-29）
