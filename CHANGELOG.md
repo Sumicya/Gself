@@ -1,3 +1,15 @@
+## 复核：271 启动日志显示安装链完整，三项缺的是功能证据（2026-12-29）
+
+- **触发需求**：用户提供 2026-12-29 16:41–20:00 的完整 LSPosed 日志。
+- **事实**：
+  - system_server 注入成功；广播 Hook `entry=3，locked=3，去优化 5 个调用方`；AMS FCM 广播、通知保留、OplusProxyWakeLock、Oplus 自启动、Oplus 广播代理、Hans GMS 观察器、Oplus Google 防火墙七组均 `已安装`；只有 `Hans GMS 策略查询` 因 `当前 ROM 无 isGoogleRestricInfoOn(int)` 被跳过。
+  - 命中记录覆盖 `broadcastIntentWithFeature`、`broadcastIntentLocked`、`broadcastIntentLockedTraced`、`cancelAllNotificationsInt`、`OplusProxyWakeLock`、自启动、Hans、防火墙、`OplusProxyBroadcast#shouldProxy`；GMS 侧 `odh#a` 解析器、1 个 origin 构造器、Hook 安装成功。
+  - 16:42:13 出现 `广播判定[entry]：oplus.intent.action.google_restrict_change -> 清除 Google 限制（target=null，uid=1000）`，随后 `ColorOS Google 限制广播已清除`；同秒后续同 action 判定为忽略。通知保留多次命中。
+  - 整段日志没有一条 FCM action 的 `广播判定`，没有 `FCM 首次放行`，也没有 `FCM wake`；GMS 多次冷启动，但通行密钥只有安装与构造器，没有 `通行密钥解析器首次命中`。
+- **结论**：271 的安装链不是「全部失效」的原因；这份日志不能证明 FCM 失败或通行密钥失败，只能证明它们没有被本次捕获到功能事件。ColorOS 清除分支确实走过一次；若用户仍看到解锁后受限，当前唯一明确的安装缺口是 Hans 策略查询被跳过。下一步要分别触发真实 FCM、WebAuthn 和解锁限制变化，再按缺失的判定行定位。
+- **复验命令**：`su -c "grep -ihE '广播判定|FCM 首次放行|FCM wake|通行密钥解析器首次命中|ColorOS Google|已安装：|已跳过：' /data/adb/lspd/log/modules_*.log | tail -300"`。预期 FCM 出现 `广播判定…c2dm` 或 `FCM 首次放行`，通行密钥出现 `通行密钥解析器首次命中`，ColorOS 出现 `广播判定…清除`；只有安装行时不能判定功能。
+- **分支**：`main`，基线 `0ae63aa`；仅文档变更。
+
 ## 纠正：271 除通知外三功能真机失效，撤回恢复结论（2026-12-26）
 
 - **触发需求**：用户安装 271 后报告「除通知保持外其他全部失效」，并要求两篇检讨。
