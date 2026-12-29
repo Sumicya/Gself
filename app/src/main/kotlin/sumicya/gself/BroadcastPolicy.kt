@@ -81,6 +81,17 @@ internal fun trustedFcmArguments(args: List<Any?>): Boolean {
     return Push.isTrustedFcm(callerUid, PackageFacts.gmsAppId(), action, target)
 }
 
+// 服务/启动闸门的 Intent 既可能是直接参数，也可能挂在 ServiceRecord/BroadcastRecord 的
+// intent 字段上；两处都取，取不到才算无 Intent。
+internal fun intentArgument(args: List<Any?>): Intent? {
+    args.forEach { if (it is Intent) return it }
+    for (arg in args) {
+        if (arg == null) continue
+        (FieldAccess.value(arg, "intent") as? Intent)?.let { return it }
+    }
+    return null
+}
+
 internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
     val candidates = types.indices.filter { types[it] == Intent::class.java }
     val named = candidates.filter { names.getOrNull(it) == "intent" }

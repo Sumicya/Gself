@@ -128,6 +128,7 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
 private fun grantFcmDelivery(api: XposedInterface, packageName: String, action: String?, intent: Intent) {
     if (Push.needsFlag(action, intent.flags)) intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
     OplusRuntime.unfreeze(packageName)
+    openFcmDeliveryWindow(packageName)
     if (firstWakeLogged.compareAndSet(false, true)) bootLog(api, "FCM 首次放行：$packageName（$action）")
     if (wakeGate.hit() > 0) eventLog("FCM wake：$packageName（$action）")
 }

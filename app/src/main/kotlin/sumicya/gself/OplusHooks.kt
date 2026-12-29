@@ -10,6 +10,8 @@ private const val HANS_DB_CONFIG = "com.android.server.hans.OplusHansDBConfig"
 private const val HANS_MANAGER = "com.android.server.am.OplusHansManager"
 private const val BROADCAST_PROXY_ACTION = "com.android.server.am.BroadcastProxyAction"
 private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManagementService"
+private const val SERVICE_RECORD = "com.android.server.am.ServiceRecord"
+private const val MALICIOUS_POLICY = "com.android.server.am.MaliciousRestrictPolicy"
 
 // shouldProxy 的 8 参签名固定为 (Intent, int, int, String, int, String, String, int)；
 // 参数位只在安装时按签名校验一次，回调里用具名下标取值。
@@ -65,6 +67,43 @@ internal fun HookRuntime.installOplusStartupGate() {
     optionalType(STARTUP_STRATEGY)?.let { strategy ->
         hookFcmBoolean(strategy, listOf("isAppClassifyRestricted"), whenTrusted = false)
     }
+    installFcmSelfBindGate()
+}
+
+// 目标应用收到 FCM 后会自己 bind FirebaseMessagingService；这次调用方是目标应用本身（不是 GMS），
+// 会被 ColorOS 的可疑名单/服务闸门拦下。投递窗口内放行自绑定，GMS 的可信投递同时开窗。
+private fun HookRuntime.installFcmSelfBindGate() {
+    val owner = optionalType(MALICIOUS_POLICY) ?: return
+    val targets = runCatchingNonFatal {
+        methods(owner, "shouldPreventServiceByMaliciousCheck") { it.returnType == Boolean::class.javaPrimitiveType }
+    }.getOrDefault(emptyList())
+    if (targets.isEmpty()) return
+    for (target in targets) {
+        hook(target) { chain ->
+            val args = chain.args
+            val intent = intentArgument(args) ?: return@hook chain.proceed()
+            val action = intent.action
+            if (!Push.isPush(action)) return@hook chain.proceed()
+            val callerUid = callerUidOf(args)
+            if (callerUid < 0) return@hook chain.proceed()
+            val serviceRecord = args.firstOrNull { it != null && it.javaClass.name == SERVICE_RECORD }
+            val appInfo = serviceRecord?.let { FieldAccess.value(it, "appInfo") } as? android.content.pm.ApplicationInfo
+            val targetUid = appInfo?.uid ?: -1
+            val now = android.os.SystemClock.elapsedRealtime()
+            val allowed = shouldAllowFcmService(
+                action, callerUid, targetUid, PackageFacts.gmsAppId(), Push.targetOf(intent),
+                fcmDeliveryWindow.isActive(targetUid, now),
+            )
+            if (allowed) {
+                if (targetUid >= 0) fcmDeliveryWindow.begin(targetUid, now)
+                eventLog("Oplus FCM 自绑定放行：uid=$callerUid")
+                false
+            } else {
+                chain.proceed()
+            }
+        }
+    }
+    bootLog(api, "Oplus FCM 自绑定放行 Hook：${targets.size} 个")
 }
 
 internal fun HookRuntime.installOplusProxyBroadcast() {

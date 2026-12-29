@@ -1,3 +1,13 @@
+## 修复：补 FCM 投递窗口与目标应用自绑定放行（2026-12-29）
+
+- **触发需求**：用户要求「修到能用、不重构」，指出此前反复重构/写文档却没修好；并判定未修到能用。
+- **四问**：顶尖实践还会补什么：上游对「广播放行后目标应用自绑定 FirebaseMessagingService」这条被 ColorOS 服务闸门拦掉的路径有专门机制，本仓完全没有；原始材料：`ByteJuno/fcmfix-coloros` 的 `OplusProxyFix.beginFcmDeliveryWindow`、`OplusStartupFix.shouldPreventServiceByMaliciousCheck`、`XposedModule.trustedDelivery` 与 `app/src/main/kotlin/sumicya/gself/OplusHooks.kt`；方法：加一个按 uid 计时的投递窗口，只放行窗口内「目标应用自绑定自己」，GMS 可信投递同时开窗；外部指标：本地 Gradle 单测、`apkcheck.py`、`check.py`、`deadcode.py`、`test_version_source.py`。
+- **事实**：本仓 `installOplusStartupGate` 的 `isAllowStartFromBindService`／`isAllowStartFromStartService` 与上游的 `shouldPreventServiceByMaliciousCheck` 信任判据都要求 callerUid 属于 GMS；而目标应用收到 FCM 后自己 bind `FirebaseMessagingService` 的 caller 是目标应用本身（≠GMS），因此被判不可信、被闸门拦下。这能解释 269/270 真机日志「`FCM wake` 有、目标应用却没有通知」。本仓此前没有任何投递窗口。
+- **变更内容**：新增 `app/src/main/kotlin/sumicya/gself/FcmWindow.kt`：`DeliveryWindow`（uid→过期时刻，`FCM_DELIVERY_WINDOW_MS=30_000`）、`fcmDeliveryWindow`、`openFcmDeliveryWindow(packageName)`、纯判据 `shouldAllowFcmService`（可信 GMS 投递，或窗口内目标应用自绑定）。`Broadcast.grantFcmDelivery` 放行后 `openFcmDeliveryWindow(packageName)`。`OplusHooks.installOplusStartupGate` 末尾加 `installFcmSelfBindGate()`：可选挂 `MaliciousRestrictPolicy#shouldPreventServiceByMaliciousCheck`，用 `callerUidOf` 取 ProcessRecord.uid、`ServiceRecord.appInfo` 取 targetUid，窗口内自绑定返回 `false`（不拦），GMS 可信投递同时开窗并记 `Oplus FCM 自绑定放行`；类/方法不存在时静默跳过，不影响该组其余 Hook。`BroadcastPolicy` 新增 `intentArgument`（从参数或 `ServiceRecord`/`BroadcastRecord.intent` 字段取 Intent）。
+- **验收**：本地 JDK 21 + Android SDK 36：`./gradlew --no-daemon -PversionName=26.12.29.1.1 -PversionCode=1 test` 通过（84 单测、0 失败、0 跳过，新增 `FcmWindowTest` 7 例）；`assembleDebug` 通过；`apkcheck.py` 通过（APK 88,680／150,000 字节、dex 66,676／100,000、原生 0、条目 13、versionName `26.12.29.1.1`）；`check.py` 0 处、`deadcode.py` 0 处、`test_version_source.py` 11 OK、`git diff --check` 通过。行数：主码 1,650→1,746（+96），测试 989→1,056（+67），`@Test` 77→84（+7）。采样 2026-12-29 21:15 +08:00。
+- **分支与产物**：`main`，基线 `e3a654e`；本地已编译/测试，未推送（用户未授权对外动作）。**本修复为按上游机制推断，未真机验证**。
+- **待真机复核**：装新包发真实 FCM，`su -c "grep -ihE 'Oplus FCM 自绑定放行|广播判定|FCM 首次放行' /data/adb/lspd/log/modules_*.log | tail -30"`。出现 `Oplus FCM 自绑定放行：uid=…` 且目标应用弹出通知＝生效；若日志无 `Oplus FCM 自绑定放行 Hook`（类不存在）则此路不适用，下一步需按 `isAllowStartFromBindService` 的参数位补 callerUid 归属后重试。
+
 ## 复核：271 启动日志显示安装链完整，三项缺的是功能证据（2026-12-29）
 
 - **触发需求**：用户提供 2026-12-29 16:41–20:00 的完整 LSPosed 日志。
