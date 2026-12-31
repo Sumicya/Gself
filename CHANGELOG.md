@@ -1,3 +1,25 @@
+## 复验：恢复 GitHub 和 ADB 访问，修正下载顺序（2026-12-31）
+
+- **触发与变更**：12:32 +08:00 查询 `gh api repos/Sumicya/Gself/actions/artifacts`，首项是 272，五段版本最高的是 273。README 的下载命令改为过滤过期和非 Gself 产物后逐段按数字比较，下载 HTTP 出错时停止解压。构建号源规则不变。
+- **复验**：`gh` 已登录并能访问仓库，`python3 tools/check.py` 经认证查询通过。OPPO PLC110（Android 17 / API 37）ADB 已连接；读取已装 APK，SHA-256 与重构前本地包 `26.12.31.1.1` 相同。该包启动日志中 system_server 八组安装七组，Hans GMS 策略查询因 ROM 缺方法跳过，未见组失败。这些读数属于旧包，新版仍须独立复验。
+
+## 重构：按组撤销 Hook，统一 Gself 的本地与 CI 检查（2026-12-31）
+
+- **需求与依据**：重构 Gself 并改进项目规范。`HookRuntime.kt` 原先只回滚显式批次，组内直接注册的句柄可能残留；`Broadcast.kt` 为四个入口名与调用方反复读取宿主方法表。`tools/check.py` 在改名目录误报并发组，`tools/deadcode.py` 将 Kotlin 导入本身计作引用，工作流统计漏掉其他包下的测试夹具。验收采用嵌套失败反例、反射枚举次数、真实 APK 和独立目录中的工作流统计。
+- **运行时**：每组统一登记句柄，失败时按逆序撤销；保留未撤销句柄和异常，区分组安装失败与回调执行失败。每个广播宿主只读一次方法表，保持入口顺序与重载筛选。Oplus 布尔闸门探针记录实际参与判定的 Intent；`docs/probe.md` 更新限流与判读规则。未扩大作用域或调整放行条件。
+- **项目检查（§5、§6、§7、§8、附录 B/C）**：按 GitHub 上下文或 origin 识别仓名，新增离线 `--local`，公开查询失败会报错；核对唯一工作流、外部 Action 完整提交、清理命令、检查步骤和 README 行数。分开统计 Python 主码与测试，按文件查导入，拒绝越界盲区路径。CI 用两版 Kotlin 路径并集统计行数，自动发现 Python 测试。`tools/apkcheck.py --dev` 专查开发包，默认仍严格检查五段版本；Xposed 配置逐行核对，拒绝多余作用域和重复条目。
+- **基线**：`main` 为 `328d9d44c006d51c7b22a11d497338f5b225bc3d`；工作区另有上一条记录的未提交改动，保留并用其作本次对照。`app/src` 本地 Git 树由 `22e75430acb4bd7cf9838742dd63403d02cf08c8` 变为 `a8b92a1ff01f207ec06f921ca576ff42a774cb11`。2026-12-31 12:24 +08:00，分别执行 `find app/src/main/kotlin -name '*.kt' -print0 | xargs -0 wc -l` 与 `find app/src/test/kotlin -name '*.kt' -print0 | xargs -0 wc -l`，主码 1,840 → 1,824 行，测试 1,139 → 1,223 行。以远端 main 为基线试跑工作流统计：两组合计 2,845 → 3,047 行，包含 23 行框架夹具。
+- **本地验收**：JDK 21、SDK 36，`./gradlew --offline --no-daemon --max-workers=2 --no-build-cache --rerun-tasks test assembleDebug` 通过，JUnit 88 → 92 个，0 失败、0 跳过。`HotPathTest` 的四项判据合计分配 64 → 64 B；只覆盖 JVM 判据。`python3 -m unittest discover -s tools -v` 通过 20 个测试；`python3 tools/deadcode.py`、`python3 tools/check.py --local`、`python3 tools/check.py` 均为 0 处，远端只查了公开 Release 与 tag。
+- **产物**：同为 `dev-1`，`python3 tools/apkcheck.py --dev` 和 `apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk` 通过。`wc -c app/build/outputs/apk/debug/app-debug.apk` 为 91,144 → 90,220 / 150,000 B；`unzip -p app/build/outputs/apk/debug/app-debug.apk classes.dex | wc -c` 为 69,144 → 68,220 / 100,000 B。未提交或推送，未生成 Actions 版本。当前账户 `gh` 未登录，OPPO PLC110 在 ADB 显示 `no permissions`，未安装、未验证真机行为。
+
+## 重构：统一框架回调参数提取（2026-12-31）
+
+- **触发需求**：用户要求重构 Gself。
+- **变更内容**：新增 `HookArguments.kt`，集中管理 `ProcessRecord`、`BroadcastRecord`、`ServiceRecord` 的类名与字段读取；用 inline 单遍扫描同时提取服务闸门所需的首个 Intent、FCM 闸门所需的末个 Intent、调用方 UID 与服务目标 UID，保留原有 UID 优先级、Intent 回退顺序和首个 ServiceRecord 规则。广播 UID 判据复用同一字段读取层；Oplus 自绑定闸门与布尔闸门共用参数扫描，删除重复的回调参数遍历和散落的 `ServiceRecord` 常量。
+- **测试**：新增 `HookArgumentsTest` 与框架对象测试夹具，覆盖 ProcessRecord 优先、BroadcastRecord callerApp／callingUid 回退、直接 Intent 与记录字段的选择、ServiceRecord 目标 UID 提取。
+- **验收**：`./gradlew --no-daemon test` 通过（88 个单测、0 失败）；`assembleDebug` 通过；`apkcheck.py` 通过（APK 91,148／150,000 B、DEX 69,144／100,000 B、原生 0）；`deadcode.py` 0 处、`check.py --self-check` 通过、`test_version_source.py` 11 OK、`python3 -m py_compile tools/*.py` 通过。
+- **环境说明**：当前工作区由源码压缩包展开，目录名为「默认项目」且没有 Git remote；完整 `check.py` 因此无法读取仓名与 origin，CI 中的实际仓库环境仍需执行该项。真机上的 ColorOS 私有签名、FCM 投递与通行密钥流程仍需按 `docs/probe.md` 验收。
+
 ## 诊断：给 Oplus 闸门加真机探针，打印真实签名与调用判定（2026-12-29）
 
 - **触发需求**：用户指出「还在猜」，要求上探针，用真机读数定位拦截点，不再靠推断。

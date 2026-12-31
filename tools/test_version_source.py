@@ -1,15 +1,14 @@
 """号源回归：去号哈希必须与号无关、与内容有关；含号包不当号源；定号按去号哈希比对。"""
 import io
 import struct
-import sys
 import unittest
 import zipfile
-from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import version_source as vs
+if __package__:
+    from . import version_source as vs
+else:
+    import version_source as vs
 
 NS = "http://schemas.android.com/apk/res/android"
 
@@ -112,6 +111,9 @@ class VersionSourceTest(unittest.TestCase):
                 ("Gself-26.12.14.10.1480", 9), ("other-artifact", 11), ("Gself-26.12.14.2.3", 12)]
         self.assertEqual("26.12.14.10.1480", vs.latest(rows)[1])
 
+    def test_rejects_other_projects_artifacts(self):
+        self.assertIsNone(vs.latest([("Qself-26.12.17.4.185", 1)]))
+
     def test_settle_reuses_daily_number_with_current_run_number_and_detects_change(self):
         same = apk(axml("26.12.14.1.479", 479))
         newer = apk(axml("26.12.14.2.480", 480))          # 同内容、不同号 → 去号哈希相同
@@ -136,24 +138,5 @@ class VersionSourceTest(unittest.TestCase):
             self.assertEqual((True, "26.12.14.1.480"), (upload, version))
 
 
-def main() -> int:
-    names = (
-        "test_digest_is_independent_of_the_number",
-        "test_digest_moves_when_content_moves",
-        "test_version_left_outside_manifest_is_dirty",
-        "test_signature_files_are_not_content",
-        "test_module_files_are_content",
-        "test_manifest_without_version_is_refused",
-        "test_next_version_uses_workflow_run_number_and_daily_content_sequence",
-        "test_latest_picks_highest_version_name",
-        "test_settle_reuses_daily_number_with_current_run_number_and_detects_change",
-        "test_settle_rejects_candidate_with_wrong_workflow_run_number",
-        "test_settle_treats_numbered_old_artifact_as_different",
-    )
-    suite = unittest.TestSuite(VersionSourceTest(name) for name in names)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return 0 if result.wasSuccessful() else 1
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    unittest.main(verbosity=2)

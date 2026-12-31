@@ -22,57 +22,18 @@ private val activeIntents = WeakIdentityMap<Intent, Boolean>()
 // 2) locked 侧同时挂 broadcastIntentLocked 与 broadcastIntentLockedTraced（Android 15+ 把方法体搬进后者）；
 // 3) ColorOS 17 的 AOT services.jar 会把短包装方法内联进调用方，只挂不触发，必须先把调用方去优化。
 private val BROADCAST_CLASSES = listOf(AMS, BROADCAST_CONTROLLER)
-private val ENTRY_NAMES = listOf("broadcastIntentWithFeature", "broadcastIntent")
-private val LOCKED_NAMES = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
-private val CALLER_NAMES = setOf("broadcastIntentWithFeature", "broadcastIntentInPackage", "broadcastIntentLocked")
 
 internal fun HookRuntime.installBroadcastHooks() {
-    val owners = BROADCAST_CLASSES.mapNotNull { optionalType(it) }
-    val targets = LinkedHashMap<Method, BroadcastTarget>()
-    val entryCount = collectTargets(owners, ENTRY_NAMES, "entry", targets)
-    val lockedCount = collectTargets(owners, LOCKED_NAMES, "locked", targets)
-    check(targets.isNotEmpty()) { "AMS/BroadcastController 可识别的广播入口为空" }
-    installBroadcastTargets(targets)
-    val deoptimized = deoptimizeBroadcastCallers(owners)
-    bootLog(api, "广播 Hook：entry=$entryCount，locked=$lockedCount，去优化 $deoptimized 个调用方")
+    val plan = broadcastPlan(BROADCAST_CLASSES.mapNotNull { optionalType(it) })
+    check(plan.targets.isNotEmpty()) { "AMS/BroadcastController 可识别的广播入口为空" }
+    installBroadcastTargets(plan.targets)
+    val deoptimized = plan.callers.count { deoptimize(it) }
+    bootLog(api, "广播 Hook：entry=${plan.entryCount}，locked=${plan.lockedCount}，去优化 $deoptimized 个调用方")
 }
 
-private fun HookRuntime.collectTargets(
-    owners: List<Class<*>>,
-    names: List<String>,
-    stage: String,
-    result: LinkedHashMap<Method, BroadcastTarget>,
-): Int {
-    var added = 0
-    for (owner in owners) {
-        for (name in names) {
-            val candidates = runCatchingNonFatal { methods(owner, name) }.getOrDefault(emptyList())
-            for (target in candidates) {
-                if (result.containsKey(target)) continue
-                val intentIndex = intentParameterIndex(target.parameterTypes, parameterNames(target)) ?: continue
-                result[target] = BroadcastTarget(intentIndex, stage)
-                added++
-            }
-        }
-    }
-    return added
-}
-
-private fun HookRuntime.deoptimizeBroadcastCallers(owners: List<Class<*>>): Int {
-    var count = 0
-    for (owner in owners) {
-        val declared = runCatchingNonFatal { owner.declaredMethods.toList() }.getOrDefault(emptyList())
-        for (method in declared) {
-            if (method.name in CALLER_NAMES && deoptimize(method)) count++
-        }
-    }
-    return count
-}
-
-private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, BroadcastTarget>) = transaction {
+private fun HookRuntime.installBroadcastTargets(targets: Map<Method, BroadcastTarget>) {
     for ((method, target) in targets) {
-        val intentIndex = target.intentIndex
-        val stage = target.stage
+        val (intentIndex, stage) = target
         hook(method) { chain ->
             val args = chain.args
             val intent = args.getOrNull(intentIndex) as? Intent ?: return@hook chain.proceed()
@@ -93,8 +54,7 @@ private fun HookRuntime.installBroadcastTargets(targets: LinkedHashMap<Method, B
                 restrictEnabled = isRestriction && intent.getBooleanExtra(EXTRA_RESTRICT_ENABLE, false),
             )
 
-            // 只看推送与 ColorOS 限制广播：每条最多 20 行，够判断「判成了什么」，
-            // 不必再靠猜是 Hook 没命中、uid 判据没过，还是目标包名为空。
+            // 同一进程内两个阶段共用日志配额。
             if (broadcastLog.allow()) {
                 val verdict = when (decision) {
                     is BroadcastDecision.AllowFcm -> "放行 FCM"

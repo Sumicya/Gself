@@ -42,9 +42,8 @@ MODIFIERS = (r'(?:private|internal|public|protected|override|inline|const|latein
 DECL = re.compile(
     r'^[ \t]*(?:@\w+[ \t]*)*(?:' + MODIFIERS + r'[ \t]+)*'
     r'(fun|val|var|class|object|interface|typealias)[ \t]+(?:<[^>]+>[ \t]*)?'
-    r'(?:[\w.]+\.)?(\w+)', re.M)
+    r'(?:[\w.]+(?:<[^>\n]+>)?\.)?(\w+)', re.M)
 IMPORT = re.compile(r'^import ([\w.]+)(?: as (\w+))?$', re.M)
-PY_IMPORT = re.compile(r'^(?:import ([\w.]+)(?: as (\w+))?|from ([\w.]+) import (.+))$', re.M)
 WORD = re.compile(r'[A-Za-z_]\w*')
 
 
@@ -116,8 +115,8 @@ def kotlin_problems() -> tuple[list[str], int, int]:
     files = sorted(KOTLIN_MAIN.rglob('*.kt'))
     tests = sorted(KOTLIN_TEST.rglob('*.kt'))
     raw = {p: p.read_text(encoding='utf-8') for p in files + tests}
-    decls = {p: blank_strings(strip_comments(v, False)) for p, v in raw.items()}
     counted = {p: strip_comments(v, False) for p, v in raw.items()}
+    decls = {p: blank_strings(v) for p, v in counted.items()}
     main_cnt = words('\n'.join(v for p, v in counted.items() if p in files))
     test_cnt = words('\n'.join(v for p, v in counted.items() if p in tests))
 
@@ -137,7 +136,7 @@ def kotlin_problems() -> tuple[list[str], int, int]:
             if pool[ident] <= 1:
                 hint = '，只被测试调用' if in_main and test_cnt[ident] else ''
                 problems.append(f'{path.name}:{ln + 1} 无人引用{hint}  {decl[:80]}')
-        file_words = set(WORD.findall(counted[path]))
+        file_words = set(WORD.findall(IMPORT.sub('', counted[path])))
         for m in IMPORT.finditer(body):
             used = m.group(2) or m.group(1).split('.')[-1]
             if used not in file_words:
@@ -145,18 +144,44 @@ def kotlin_problems() -> tuple[list[str], int, int]:
     return problems, len(files), len(tests)
 
 
+def unused_python_imports(tree: ast.Module, path: Path) -> list[str]:
+    """按文件检查真实读取，处理别名、多行导入和一次导入多个模块。"""
+    reads = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == '__future__':
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                name = alias.asname or alias.name.split('.')[0]
+                if name != '*' and name not in reads:
+                    problems.append(f'{path.name}:{alias.lineno} import 无人使用  {name}')
+    return problems
+
+
 def python_problems() -> tuple[list[str], int]:
     problems: list[str] = []
     files = sorted({p for d in PY_DIRS if d.exists() for p in d.glob('*.py')})
     raw = {p: p.read_text(encoding='utf-8') for p in files}
     code = {p: strip_comments(v, True) for p, v in raw.items()}
-    cnt = words('\n'.join(code.values()))
+    counts = {test: words('\n'.join(body for path, body in code.items() if path.name.startswith('test_') == test))
+              for test in (True, False)}
 
     for path, body in code.items():
-        tree = ast.parse(body, filename=str(path))
+        is_test = path.name.startswith('test_')
+        cnt = counts[is_test]
+        tree = ast.parse(raw[path], filename=str(path))
+        problems.extend(unused_python_imports(tree, path))
+        discovered: set[ast.AST] = set()
+        if is_test:
+            for cls in tree.body:
+                if isinstance(cls, ast.ClassDef) and any(isinstance(base, ast.Attribute) and base.attr == 'TestCase'
+                                                        for base in cls.bases):
+                    discovered.add(cls)
+                    discovered.update(item for item in cls.body if getattr(item, 'name', '').startswith('test_'))
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if cnt[node.name] <= 1:
+                if node not in discovered and cnt[node.name] <= 1:
                     problems.append(f'{path.name}:{node.lineno} 模块级无人引用  {node.name}')
             elif isinstance(node, ast.Assign):
                 for target in node.targets:
@@ -175,15 +200,6 @@ def python_problems() -> tuple[list[str], int]:
                         problems.append(f'{path.name}:{name.lineno} 循环/上下文变量只写不读  {name.id}')
             elif isinstance(node, ast.ExceptHandler) and node.name and cnt[node.name] <= 1:
                 problems.append(f'{path.name}:{node.lineno} 异常变量只写不读  {node.name}')
-        for m in PY_IMPORT.finditer(body):
-            if m.group(1):
-                names = [m.group(2) or m.group(1).split('.')[0]]
-            else:
-                names = [t.strip().split(' as ')[-1].strip() for t in m.group(4).split(',')]
-            line = body[:m.start()].count('\n') + 1
-            for name in names:
-                if name != '*' and cnt[name] <= 1:
-                    problems.append(f'{path.name}:{line} import 无人使用  {name}')
     return problems, len(files)
 
 
@@ -241,22 +257,32 @@ def scope_problems() -> tuple[list[str], int]:
     problems: list[str] = []
     if not SCOPE.exists():
         return [f'缺盲区清单 {SCOPE.name}'], 0
-    data = json.loads(SCOPE.read_text(encoding='utf-8'))
+    try:
+        data = json.loads(SCOPE.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        return [f'盲区清单读取失败：{exc}'], 0
+    if not isinstance(data, dict):
+        return ['盲区清单顶层必须是对象'], 0
     total = 0
     for kind in SCOPES:
         rows = data.get(kind) or []
-        if not rows:
-            problems.append(f'盲区清单 {kind} 类为空')
+        if not isinstance(rows, list) or not rows:
+            problems.append(f'盲区清单 {kind} 必须是非空数组')
+            continue
         for row in rows:
             total += 1
-            path = row.get('path', '')
-            missing = [k for k in ('path', 'why', 'limit') if not row.get(k)]
+            if not isinstance(row, dict):
+                problems.append(f'盲区清单 {kind} 的条目必须是对象')
+                continue
+            missing = [k for k in ('path', 'why', 'limit') if not isinstance(row.get(k), str) or not row[k].strip()]
             if missing:
-                problems.append(f'盲区清单 {kind} 的 {path or "?"} 缺字段 {"、".join(missing)}')
-            if path and (ROOT / path).resolve() == ROOT:
-                # 附录 C：path 可以指向目录，但不许指向仓根——那等于把全仓一次性洗白
-                problems.append(f'盲区清单 {kind} 的 path 不许指向仓根：{path}')
-            elif path and not (ROOT / path).exists():
+                problems.append(f'盲区清单 {kind} 的 {row.get("path")} 缺字段 {"、".join(missing)}')
+                continue
+            path = Path(row['path'])
+            resolved = (ROOT / path).resolve()
+            if path.is_absolute() or resolved == ROOT or not resolved.is_relative_to(ROOT):
+                problems.append(f'盲区清单 {kind} 必须使用仓内相对路径且不许指向仓根：{path}')
+            elif not resolved.exists():
                 problems.append(f'盲区清单已过期：{kind} 里点的 {path} 已不在仓里')
     return problems, total
 

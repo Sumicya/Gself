@@ -15,10 +15,10 @@ internal fun bootLog(api: XposedInterface, message: String) {
     runCatching { api.log(Log.INFO, TAG, "[gself] $message") }
 }
 
-internal fun bootError(api: XposedInterface, group: String, error: Throwable) {
-    val detail = error.toString()
-    Log.e(TAG, "Hook 组失败：$group（$detail）", error)
-    runCatching { api.log(Log.ERROR, TAG, "[gself] Hook 组失败：$group（$detail）", error) }
+internal fun bootError(api: XposedInterface, message: String, error: Throwable) {
+    val detail = "$message（$error）"
+    Log.e(TAG, detail, error)
+    runCatching { api.log(Log.ERROR, TAG, "[gself] $detail", error) }
 }
 
 internal fun eventLog(message: String) {

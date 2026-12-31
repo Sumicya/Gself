@@ -24,8 +24,8 @@
   "deferred": [
     {
       "path": "tools/deadcode.py",
-      "why": "Kotlin 计数按全局词频，跨文件同名私有声明可能互相顶替",
-      "limit": "同名符号按文件级统计，语义调用关系需人工核对"
+      "why": "Kotlin 声明按主码和测试分别计数，文件内导入检查保留了字符串模板",
+      "limit": "同名私有声明、普通字符串和反射名称可能掩盖零引用，Python 动态读取也需人工核对"
     },
     {
       "path": "tools/deadcode.py",
@@ -39,6 +39,11 @@
     }
   ],
   "open_questions": [
+    {
+      "path": "app/src/main/kotlin/sumicya/gself/HookRuntime.kt",
+      "why": "JVM 测试验证句柄回滚顺序与异常传播，实际 unhook 由 LSPosed 实现",
+      "limit": "仍需真机核对安装失败后剩余句柄和异常堆栈；句柄回滚不撤销已执行的回调或去优化"
+    },
     {
       "path": "app/src/main/kotlin/sumicya/gself/OplusHooks.kt",
       "why": "ColorOS 17 各 OTA 的私有方法签名需逐版采集",

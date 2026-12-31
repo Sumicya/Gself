@@ -1,6 +1,24 @@
-# 真机验收探针
+# 本地检查与真机验收
 
-所有命令都在手机上的 Root Shell / Termux 执行，不需要电脑或 ADB。读取 LSPosed 日志必须经 root；普通 Termux 用户直接 grep 会得到 Permission denied。
+## 本地检查
+
+在仓库根目录执行。需要 JDK 21、Android SDK 36、Python 3.10+、PyYAML 和 Git。Gradle 从 `ANDROID_HOME` 或本机 `local.properties` 读取 SDK 位置。
+
+```sh
+python3 tools/check.py --local
+python3 tools/deadcode.py
+python3 -m unittest discover -s tools -v
+./gradlew test assembleDebug
+python3 tools/apkcheck.py --dev
+```
+
+本地包为 `app/build/outputs/apk/debug/app-debug.apk`，默认版本 `dev-1`。`--dev` 只接受开发版本；Actions 仍按五段版本、`versionCode` 和工作流环境值核对产物。不要用本地包覆盖手机上签名或版本不同的 CI 包。
+
+完整规范检查用 `python3 tools/check.py`，另查 GitHub Release 和 tag。仓库身份取自 `GITHUB_REPOSITORY` 或 GitHub `origin`；源码压缩包可用 `--local` 检查本地文件。无登录时只能查公开记录；已登录时使用 `gh`，查询失败会报错。`--self-check` 只检查解析器。
+
+## 真机准备
+
+以下命令在手机上的 Root Shell / Termux 执行。读取 LSPosed 日志必须经 root；普通 Termux 用户直接 grep 会得到 Permission denied。
 
 ## 1. 安装并确认版本
 
@@ -16,10 +34,10 @@ su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ## 2. 一次收集 Hook 安装结果
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -160"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 执行失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|unfreeze|Hans GMS|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -160"
 ```
 
-`注入：<进程名>` 说明模块被注入到哪个进程——宿主进程完全没有这一行时，后面的 Hook 日志一概不会出现（先查 LSPosed 作用域与宿主是否重启）。`Hook 命中：类#方法` 是 Hook 真正被调用过的证据；`广播判定：…` 记录每条推送被判成放行／忽略及原因。
+`注入：<进程名>` 标出宿主进程。若缺少这行，先查 LSPosed 作用域和宿主是否重启。`Hook 命中：类#方法` 记录首次调用，同名重载共享一次记录。`广播判定[entry]` 和 `广播判定[locked]` 共用进程内前 20 次相关调用的日志配额。
 
 按功能核对：
 
@@ -36,13 +54,15 @@ su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 
 | Google 防火墙 | `已安装：Oplus Google 防火墙` |
 | GMS 通行密钥 | `已安装：Google 通行密钥解限`、`通行密钥解限 Hook 已安装` |
 
-`Oplus 闸门目标：类#方法(参数类型)` 是安装期打出的真实签名——`callerUid` 是 `ProcessRecord` 还是某个 `int` 参数，看这里就知道，不用猜。`Oplus 闸门[类#方法]：action=…，target=…，callerUid(args)=…，binder=…，trusted=…，处置=…` 是每条 FCM 相关调用时的判定探针：`trusted=false` 表示这道门没认这条推送、`处置=放行原逻辑`（即 ColorOS 会按它自己的规则拦）。`Oplus 服务闸门[…]/Oplus 广播代理判定：…` 同理。装上发一条真实 FCM，日志里最后一条 `trusted=false` 或 `allowed=false` 的闸门就是拦截点。
+`Oplus 闸门目标：类#方法(参数类型)` 记录安装时的真实签名。布尔闸门日志中的 `action` 和 `target` 来自实际参与判定的同一个 Intent；`callerUid(args)=-1` 表示未取得有效调用方，`binder` 只用于诊断。各目标的判定日志最多记录 40 次。
+
+`trusted=false`、`allowed=false` 或 `bypass=false` 表示模块把调用交回 ROM。要确认是否被拦截，按时间、包名和 UID 对照 ROM 日志、目标进程和收件结果，不能只看最后一条 `false`。
 
 通行密钥配置由内置 DEX 扫描器定位；日志出现 `候选数为 0` 或 `候选数为 N` 时，该组安装中止，其余 Hook 继续。
 
 `通行密钥 DEX 候选：error=1` 表示主集合、alt、fallback 都为空，最终用错误串定位到唯一方法；`odh#a` 这类混淆名是正常的，唯一断言仍然生效。
 
-`Hook 组失败` 是日志原文，表示该组安装记录不完整。各组独立安装，一个 ColorOS 私有入口异常只影响该组。
+`Hook 组失败` 表示该组安装中断，框架会逆序撤销组内已经登记的 Hook。查看「回滚后剩余 N 个句柄」；非零时还有未成功撤销的句柄，在异常堆栈中查 `Suppressed`。`Hook 执行失败` 表示已安装的回调执行时抛出了异常。各组独立安装。
 
 安装日志只证明框架找到目标并安装 Hook，功能行为仍需真机验证。
 
@@ -95,7 +115,7 @@ su -c "grep -ih 'keep notification' /data/adb/lspd/log/modules_*.log | tail -30"
 如果某组安装记录缺失，把以下输出完整贴回：
 
 ```sh
-su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -200"
+su -c "grep -ihE '注入：|Gself|已安装：|已跳过：|Hook 组失败|Hook 执行失败|Hook 命中|广播 Hook|广播判定|FCM 首次放行|keep notification|通行密钥|Oplus FCM 自绑定放行|Oplus 闸门|Oplus 服务闸门|Oplus 广播代理判定' /data/adb/lspd/log/modules_*.log | tail -200"
 ```
 
 不要先清空 LSPosed 日志或改权限。日志文件由框架管理，直接读取即可。

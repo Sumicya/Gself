@@ -13,14 +13,18 @@
 工作流使用 PyYAML BaseLoader，所有标量按字符串读取，避免 YAML 1.1 把 `on` 解析成布尔键。
 缺少 PyYAML 时退出 2，不把未验证当成通过。
 
-用法：`python3 tools/check.py`；发现问题退出 1；`--self-check` 只跑本地断言。
+用法：`python3 tools/check.py`；`--local` 跳过远端查询；`--self-check` 只跑解析断言。
 """
+import argparse
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.request import Request, urlopen
 
 try:
     import yaml
@@ -29,7 +33,8 @@ except ImportError:  # 缺依赖 ≠ 通过
     sys.exit(2)
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOWS = sorted((ROOT / '.github/workflows').glob('*.yml'))
+BUILD = ROOT / '.github/workflows/build.yml'
+WORKFLOWS = sorted(path for path in BUILD.parent.glob('*') if path.suffix in ('.yml', '.yaml'))
 PROBLEMS: list[str] = []
 FORBIDDEN = (
     'gh release', 'action-gh-release', 'push --tags', '[skip ci]',
@@ -54,13 +59,13 @@ def valid_group(group: Any, repo: str) -> bool:
 
 
 def invokes_cleanup(run_text: str) -> bool:
-    """只认命令路径，不让注释或 `echo cleanup.py` 冒充清理脚本调用。"""
-    return bool(re.search(r'(?<![\w./])tools/cleanup\.py(?:$|[\s;&|])', run_text))
+    """本仓清理步骤直接执行脚本；注释、echo 和其他命令的参数不计。"""
+    return bool(re.search(r'^[ \t]*(?:python3[ \t]+)?(?:\./)?tools/cleanup\.py(?:$|[ \t])', run_text, re.M))
 
 
 def pinned_action(uses: Any) -> bool:
-    """本地 action 可用相对路径；外部 action 必须显式给出非空 ref。"""
-    return isinstance(uses, str) and (uses.startswith('./') or ('@' in uses and bool(uses.rsplit('@', 1)[1].strip())))
+    """本地 action 可用相对路径；外部 action 固定到完整提交。"""
+    return isinstance(uses, str) and (uses.startswith('./') or bool(re.fullmatch(r'[^@\s]+@[0-9a-fA-F]{40}', uses)))
 
 
 def yaml_mapping(path: Path) -> dict[str, Any] | None:
@@ -86,7 +91,8 @@ def check_workflow_header(path: Path, document: dict[str, Any], names: dict[Any,
         fail('附录 B', f'{path.name} 开头缺注释（须写触发和产出）')
 
     name = document.get('name')
-    names.setdefault(name, []).append(path.name)
+    if isinstance(name, str):
+        names.setdefault(name, []).append(path.name)
     if name != path.stem:
         fail('附录 B', f'{path.name} 的 name={name!r} 与文件名不一致')
 
@@ -103,7 +109,7 @@ def check_workflow_header(path: Path, document: dict[str, Any], names: dict[Any,
 def check_artifact_step(path: Path, job_name: str, index: int, step: dict[str, Any]) -> bool:
     """校验一个 artifact 上传步骤；返回它是否为上传步骤。"""
     uses = step.get('uses')
-    if not isinstance(uses, str) or not uses.startswith('actions/upload-artifact'):
+    if not isinstance(uses, str) or uses.partition('@')[0] != 'actions/upload-artifact':
         return False
 
     options = step.get('with') or {}
@@ -146,8 +152,7 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
         fail('附录 B', f'{path.name} 的 job {job_name} 的 steps 不是序列，该 job 未验证')
         return False, None, group, 0
 
-    run_text = ' '.join(str(step.get('run', '')) for step in steps if isinstance(step, dict))
-    cleanup = invokes_cleanup(run_text)
+    cleanup = any(invokes_cleanup(str(step.get('run', ''))) for step in steps if isinstance(step, dict))
     if cleanup and display_name != '清理':
         fail('附录 B', f'{path.name} 清理 job 的 name 必须为「清理」')
     if cleanup and job.get('if') != 'always()':
@@ -156,6 +161,12 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
         fail('附录 B', f'{path.name} 构建 job 的 name 必须以「构建」开头')
 
     if job_name == 'build':
+        commands = {line.strip() for step in steps if isinstance(step, dict)
+                    for line in str(step.get('run', '')).splitlines()}
+        for command in ('python3 tools/check.py', 'python3 tools/deadcode.py', 'python3 tools/apkcheck.py',
+                        'python3 -m unittest discover -s tools -v'):
+            if command not in commands:
+                fail('§5', f'{path.name} 构建步骤缺完整检查：{command}')
         summaries = [step for step in steps if isinstance(step, dict)
                      and step.get('name') == '失败摘要（结论／命令／摘录）']
         if len(summaries) != 1:
@@ -194,7 +205,7 @@ def check_job(path: Path, job_name: str, job: Any, repo: str) -> tuple[bool, Any
     return cleanup, group if cleanup else None, None if cleanup else group, upload_count
 
 
-def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
+def check_workflow(path: Path, names: dict[Any, list[str]], repo: str) -> None:
     document = yaml_mapping(path)
     if document is None:
         return
@@ -202,9 +213,9 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
 
     concurrency = document.get('concurrency') or {}
     if (not isinstance(concurrency, dict)
-            or concurrency.get('group') != f'{ROOT.name.lower()}-workflow'
+            or concurrency.get('group') != f'{repo}-workflow'
             or str(concurrency.get('cancel-in-progress', '')).lower() != 'false'):
-        fail('附录 B', f'{path.name} 顶层缺少完整 workflow 并发锁（{ROOT.name.lower()}-workflow）')
+        fail('附录 B', f'{path.name} 顶层缺少完整 workflow 并发锁（{repo}-workflow）')
 
     jobs = document.get('jobs') or {}
     if not isinstance(jobs, dict):
@@ -214,7 +225,8 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
     cleanup_groups: list[Any] = []
     ordinary_groups: list[Any] = []
     uploads = 0
-    repo = ROOT.name.lower()
+    if 'build' not in jobs:
+        fail('附录 B', f'{path.name} 缺 build job')
     for job_name, job in jobs.items():
         cleanup, cleanup_group, ordinary_group, count = check_job(path, job_name, job, repo)
         if cleanup:
@@ -225,8 +237,8 @@ def check_workflow(path: Path, names: dict[Any, list[str]]) -> None:
 
     if not cleanup_groups:
         fail('附录 B', f'{path.name} 没有明确调用 tools/cleanup.py 的清理 job')
-    if uploads == 0:
-        fail('附录 B', f'{path.name} 没有 actions/upload-artifact 产物步骤')
+    if uploads != 1:
+        fail('附录 B', f'{path.name} 应有一个 actions/upload-artifact 产物步骤，实际 {uploads} 个')
     if cleanup_groups and ordinary_groups:
         if any(group != ordinary_groups[0] for group in cleanup_groups):
             fail('附录 B', f'{path.name} 清理 job 与构建 job 不在同一并发组：清理={cleanup_groups}，构建={ordinary_groups}')
@@ -252,20 +264,24 @@ def strings(node: Any):
 
 def line_count_contract() -> None:
     """行数基线必须是 push 前提交或手动触发时的父提交，不能比较当前 main 与自身。"""
-    path = ROOT / '.github/workflows/build.yml'
-    source = path.read_text(encoding='utf-8')
+    source = BUILD.read_text(encoding='utf-8')
     if 'PUSH_BASE_SHA: ${{ github.event.before }}' not in source:
         fail('附录 B', '行数统计未读取 push 前提交')
     if 'git rev-parse HEAD^' not in source:
         fail('附录 B', '手动触发缺少父提交基线')
     if 'origin/main' in source:
         fail('附录 B', '行数统计错误地把当前 origin/main 当作重构前基线')
+    for command in ('git ls-tree -rz --name-only "$base"', 'git ls-files -z'):
+        if f'{command} -- app/src/main/kotlin app/src/test/kotlin' not in source:
+            fail('附录 B', f'行数统计未覆盖两版全部 Kotlin 包：{command}')
 
 
-def workflow() -> None:
+def workflow(repo: str) -> None:
+    if WORKFLOWS != [BUILD]:
+        fail('§6', f'构建入口应只有 build.yml，实际 {[path.name for path in WORKFLOWS]}')
     names: dict[Any, list[str]] = {}
     for path in WORKFLOWS:
-        check_workflow(path, names)
+        check_workflow(path, names, repo)
     for name, files in names.items():
         if len(files) > 1:
             fail('附录 B', f'工作流 name {name!r} 重复：{files}')
@@ -286,6 +302,8 @@ def docs() -> None:
     headings = [line.strip() for line in lines if line.startswith('## ')]
     if not lines or lines[:3] != ['# Gself', '', '## 是什么']:
         fail('§8', 'README 首行必须是 # Gself，空一行后直接进入 ## 是什么')
+    if len(lines) > 30:
+        fail('§8', f'README 超过 30 行，实际 {len(lines)} 行')
     if headings != list(README_SECTIONS):
         fail('§8', f'README 二级标题及顺序必须恰为 {README_SECTIONS}，实际 {headings}')
     if not lines or lines[-1] != '规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md':
@@ -310,31 +328,54 @@ def docs() -> None:
 
 
 def repo_slug() -> str:
-    """从 origin remote 取 owner/repo，避免把本地目录名当成 GitHub 仓名。"""
+    """CI 以 GitHub 上下文为准；本地只认 GitHub origin，源码压缩包可能没有 Git。"""
+    if repo := os.environ.get('GITHUB_REPOSITORY'):
+        return repo
+    if not (ROOT / '.git').exists() or not shutil.which('git'):
+        return ''
     result = subprocess.run(
         ['git', '-C', str(ROOT), 'remote', 'get-url', 'origin'],
         capture_output=True, text=True,
     )
     if result.returncode:
         return ''
-    match = re.search(r'[:/]([^/:]+/[^/]+?)(?:\.git)?$', result.stdout.strip())
+    match = re.fullmatch(r'(?:https://github\.com/|(?:ssh://)?git@github\.com[:/])([\w.-]+/[\w.-]+?)(?:\.git)?/?',
+                         result.stdout.strip(), re.I)
     return match.group(1) if match else ''
 
 
-def releases() -> None:
-    repo = os.environ.get('GITHUB_REPOSITORY') or repo_slug()
-    if not repo:
+def releases(repo: str) -> None:
+    if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo):
         fail('§7', '取不到仓名（git remote origin 缺失），Release 与 tag 未验证')
         return
+    # 无登录的本地环境可以读公开仓库。已选定的查询方式失败时直接报错。
+    use_gh = any(os.getenv(key) for key in ('GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'))
+    if not use_gh and shutil.which('gh'):
+        try:
+            status = subprocess.run(['gh', 'auth', 'status', '-h', 'github.com'], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError) as exc:
+            fail('§7', f'无法确认 gh 登录状态：{exc}')
+            return
+        use_gh = status.returncode == 0
+    if not use_gh:
+        print(f'{repo}：匿名查询公开 Release 与 tag')
     for kind, endpoint in (('Release', 'releases'), ('tag', 'tags')):
-        result = subprocess.run(
-            ['gh', 'api', f'repos/{repo}/{endpoint}?per_page=100', '--jq', 'length'],
-            capture_output=True, text=True,
-        )
-        if result.returncode:
-            fail('§7', f'查 {endpoint} 失败（要 GH_TOKEN 且要有读权限）：{result.stderr.strip()[:90]}')
-        elif result.stdout.strip() not in ('', '0'):
-            fail('§7', f'仓里有 {result.stdout.strip()} 个 {kind}，§7 不许发版、不许打 tag')
+        path = f'repos/{repo}/{endpoint}?per_page=1'
+        try:
+            if use_gh:
+                result = subprocess.run(['gh', 'api', '--hostname', 'github.com', path], capture_output=True,
+                                        text=True, timeout=20, check=True)
+                rows = json.loads(result.stdout)
+            else:
+                request = Request(f'https://api.github.com/{path}', headers={'User-Agent': 'Gself-check'})
+                with urlopen(request, timeout=20) as response:
+                    rows = json.load(response)
+            if not isinstance(rows, list):
+                raise ValueError('响应不是列表')
+            if rows:
+                fail('§7', f'{repo} 存在 {kind}，§7 不许发版、不许打 tag')
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            fail('§7', f'{repo} 查询 {endpoint} 失败，{kind} 未验证：{exc}')
 
 
 def self_check() -> None:
@@ -352,8 +393,10 @@ def self_check() -> None:
     assert valid_group('gself-build', 'gself')
     assert not valid_group('gself-', 'gself')
     assert invokes_cleanup('python3 tools/cleanup.py')
-    assert not invokes_cleanup('echo cleanup.py')
-    assert pinned_action('actions/checkout@v7')
+    assert not invokes_cleanup('echo tools/cleanup.py')
+    assert not invokes_cleanup('# python3 tools/cleanup.py')
+    assert pinned_action('actions/checkout@' + 'a' * 40)
+    assert not pinned_action('actions/checkout@main')
     assert not pinned_action('actions/checkout')
 
 
@@ -381,9 +424,8 @@ def version_contract() -> None:
     gradle = (ROOT / 'app/build.gradle.kts').read_text(encoding='utf-8')
     if 'vcsInfo {' not in gradle or 'include = false' not in gradle:
         fail('§6', 'Gradle 未通过 VcsInfo.include=false 禁用随提交 SHA 变化的 APK 元数据')
-    workflow = next((ROOT / '.github/workflows').glob('*.yml')).read_text(encoding='utf-8')
+    workflow = BUILD.read_text(encoding='utf-8')
     for required in (
-        'python3 tools/test_version_source.py',
         'python3 tools/version_source.py candidate',
         'python3 tools/version_source.py digest',
         'python3 tools/version_source.py settle',
@@ -391,48 +433,30 @@ def version_contract() -> None:
     ):
         if required not in workflow:
             fail('§6', f'工作流号源/上传契约缺失：{required}')
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('gself_version_source', source_path)
-    if spec is None or spec.loader is None:
-        fail('§6', '无法加载 tools/version_source.py 执行版本组合反例')
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    try:
-        actual = module.next_version(None, '26.12.17', 186)
-        if actual != '26.12.17.1.186':
-            fail('§6', f'版本候选反例错误：期望 26.12.17.1.186，实际 {actual}')
-        same_day = module.next_version('26.12.17.4.185', '26.12.17', 186)
-        if same_day != '26.12.17.5.186':
-            fail('§6', f'同日候选反例错误：期望 26.12.17.5.186，实际 {same_day}')
-        if module.latest([('Gself-26.12.17.4.185', 1)])[1] != '26.12.17.4.185':
-            fail('§6', 'Gself 最新产物识别反例失败')
-        if module.NAME_RE.fullmatch('Qself-26.12.17.4.185'):
-            fail('§6', '号源错误接受 Qself 产物名')
-        try:
-            module.next_version(None, '26.12.17', 0)
-        except ValueError:
-            pass
-        else:
-            fail('§6', 'run_number=0 未被拒绝')
-    except (ValueError, TypeError, IndexError) as exc:
-        fail('§6', f'号源反例执行失败：{exc}')
-
 
 
 def main() -> int:
-    if '--self-check' in sys.argv:
-        self_check()
+    parser = argparse.ArgumentParser(description='核对 Gself 工作流、文档与版本规则')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--self-check', action='store_true', help='只运行解析断言')
+    mode.add_argument('--local', action='store_true', help='只查本地文件，不查询 GitHub')
+    args = parser.parse_args()
+    self_check()
+    if args.self_check:
         print('自检：YAML 解析与附录 B 校验断言通过')
         return 0
 
-    self_check()
-    workflow()
-    line_count_contract()
+    slug = repo_slug()
+    workflow(slug.rsplit('/', 1)[-1].lower() if slug else 'gself')
+    if BUILD.is_file():
+        line_count_contract()
+        version_contract()
     scripts()
     docs()
-    releases()
-    version_contract()
+    if args.local:
+        print('仅本地检查：未查询 GitHub Release 与 tag')
+    else:
+        releases(slug)
     tool_count = sum(path.is_file() for path in (ROOT / 'tools').iterdir())
     print(f'自检：工作流 {len(WORKFLOWS)} 个、工具 {tool_count} 个；问题 {len(PROBLEMS)} 处')
     return 1 if PROBLEMS else 0

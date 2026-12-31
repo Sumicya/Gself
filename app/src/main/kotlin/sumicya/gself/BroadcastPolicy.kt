@@ -1,11 +1,49 @@
 package sumicya.gself
 
 import android.content.Intent
+import java.lang.reflect.Method
 
-internal const val PROCESS_RECORD = "com.android.server.am.ProcessRecord"
-internal const val BROADCAST_RECORD = "com.android.server.am.BroadcastRecord"
+private val ENTRY_NAMES = listOf("broadcastIntentWithFeature", "broadcastIntent")
+private val LOCKED_NAMES = listOf("broadcastIntentLocked", "broadcastIntentLockedTraced")
+private val CALLER_NAMES = setOf("broadcastIntentWithFeature", "broadcastIntentInPackage", "broadcastIntentLocked")
 
 internal data class BroadcastTarget(val intentIndex: Int, val stage: String)
+
+internal class BroadcastPlan(
+    val targets: Map<Method, BroadcastTarget>,
+    val callers: List<Method>,
+    val entryCount: Int,
+) {
+    val lockedCount: Int get() = targets.size - entryCount
+}
+
+// 每个宿主只枚举一次。保留 entry → locked、类和方法名的安装顺序；调用方无需有 Intent 参数。
+internal fun broadcastPlan(
+    owners: List<Class<*>>,
+    methodsOf: (Class<*>) -> Array<Method> = { it.declaredMethods },
+): BroadcastPlan {
+    val entries = arrayListOf<Method>()
+    val locked = arrayListOf<Method>()
+    val callers = arrayListOf<Method>()
+    for (owner in owners) {
+        val methods = runCatchingNonFatal { methodsOf(owner) }.getOrNull() ?: continue
+        for (name in ENTRY_NAMES) methods.filterTo(entries) { it.name == name }
+        for (name in LOCKED_NAMES) methods.filterTo(locked) { it.name == name }
+        methods.filterTo(callers) { it.name in CALLER_NAMES }
+    }
+    val targets = linkedMapOf<Method, BroadcastTarget>()
+    fun collect(methods: List<Method>, stage: String) {
+        for (method in methods) {
+            val index = intentParameterIndex(method.parameterTypes, parameterNames(method)) ?: continue
+            if (runCatchingNonFatal { method.isAccessible = true }.isFailure) continue
+            targets[method] = BroadcastTarget(index, stage)
+        }
+    }
+    collect(entries, "entry")
+    val entryCount = targets.size
+    collect(locked, "locked")
+    return BroadcastPlan(targets, callers, entryCount)
+}
 
 internal sealed interface BroadcastDecision {
     data object Ignore : BroadcastDecision
@@ -21,8 +59,8 @@ internal fun decideBroadcast(
     batteryUid: Int,
     restrictEnabled: Boolean,
 ): BroadcastDecision {
-    if (Push.isPush(action) && Push.isTrustedFcm(callerUid, gmsAppId, action, intentTarget)) {
-        return BroadcastDecision.AllowFcm(intentTarget!!, action)
+    if (intentTarget != null && Push.isTrustedFcm(callerUid, gmsAppId, action, intentTarget)) {
+        return BroadcastDecision.AllowFcm(intentTarget, action)
     }
     if (Push.shouldClearGoogleRestriction(callerUid, batteryUid, action, restrictEnabled)) {
         return BroadcastDecision.ClearGoogleRestriction
@@ -39,13 +77,6 @@ internal fun <T : Any> releaseActiveIntent(active: WeakIdentityMap<T, Boolean>, 
     active.remove(intent)
 }
 
-private fun broadcastRecordUid(record: Any): Int? {
-    FieldAccess.value(record, "callerApp")?.let { caller ->
-        FieldAccess.intValue(caller, "uid")?.let { return it }
-    }
-    return FieldAccess.intValue(record, "callingUid")
-}
-
 // ProcessRecord 是调用方本体；BroadcastRecord 的 callerApp 与 callingUid 是锁内回调时的备用来源。
 internal fun callerUidOf(args: List<Any?>, fallback: Int = -1): Int {
     var recordUid: Int? = null
@@ -53,51 +84,12 @@ internal fun callerUidOf(args: List<Any?>, fallback: Int = -1): Int {
         if (arg == null) continue
         when (arg.javaClass.name) {
             PROCESS_RECORD -> FieldAccess.intValue(arg, "uid")?.let { return it }
-            BROADCAST_RECORD -> {
-                if (recordUid == null) recordUid = broadcastRecordUid(arg)
-            }
+            BROADCAST_RECORD -> if (recordUid == null) recordUid = broadcastRecordUid(arg)
         }
     }
     return recordUid ?: fallback
 }
 
-// 同名重载里取最后一个 Intent 与 BroadcastRecord.intent，保持与原逐参覆盖一致的取值。
-internal fun trustedFcmArguments(args: List<Any?>): Boolean {
-    var intent: Intent? = null
-    var recordIntent: Intent? = null
-    for (arg in args) {
-        when {
-            arg is Intent -> intent = arg
-            intent == null && arg != null && arg.javaClass.name == BROADCAST_RECORD ->
-                (FieldAccess.value(arg, "intent") as? Intent)?.let { recordIntent = it }
-        }
-    }
-    val resolved = intent ?: recordIntent ?: return false
-    val action = resolved.action
-    if (!Push.isPush(action)) return false
-    val target = Push.targetOf(resolved) ?: return false
-    val callerUid = callerUidOf(args)
-    if (callerUid < 0) return false
-    return Push.isTrustedFcm(callerUid, PackageFacts.gmsAppId(), action, target)
-}
-
-// 服务/启动闸门的 Intent 既可能是直接参数，也可能挂在 ServiceRecord/BroadcastRecord 的
-// intent 字段上；两处都取，取不到才算无 Intent。
-internal fun intentArgument(args: List<Any?>): Intent? {
-    args.forEach { if (it is Intent) return it }
-    for (arg in args) {
-        if (arg == null) continue
-        (FieldAccess.value(arg, "intent") as? Intent)?.let { return it }
-    }
-    return null
-}
-
-internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? {
-    val candidates = types.indices.filter { types[it] == Intent::class.java }
-    val named = candidates.filter { names.getOrNull(it) == "intent" }
-    return when {
-        named.size == 1 -> named.single()
-        candidates.size == 1 -> candidates.single()
-        else -> null
-    }
-}
+internal fun intentParameterIndex(types: Array<out Class<*>>, names: Array<String?>): Int? =
+    types.indices.singleOrNull { types[it] == Intent::class.java && names.getOrNull(it) == "intent" }
+        ?: types.indices.singleOrNull { types[it] == Intent::class.java }

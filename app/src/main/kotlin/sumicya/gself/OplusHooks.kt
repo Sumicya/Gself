@@ -3,6 +3,7 @@ package sumicya.gself
 import android.content.Intent
 import android.os.Binder
 import android.os.WorkSource
+import java.lang.reflect.Method
 
 private const val STARTUP = "com.android.server.am.OplusAppStartupManager"
 private const val STARTUP_STRATEGY = "$STARTUP\$OplusStartupStrategy"
@@ -11,7 +12,6 @@ private const val HANS_DB_CONFIG = "com.android.server.hans.OplusHansDBConfig"
 private const val HANS_MANAGER = "com.android.server.am.OplusHansManager"
 private const val BROADCAST_PROXY_ACTION = "com.android.server.am.BroadcastProxyAction"
 private const val NETWORK_SERVICE = "com.android.server.net.OplusNetworkManagementService"
-private const val SERVICE_RECORD = "com.android.server.am.ServiceRecord"
 private const val MALICIOUS_POLICY = "com.android.server.am.MaliciousRestrictPolicy"
 
 // 探针：每个闸门只记前 N 次命中，够看清「谁在拦、callerUid 是多少」，不刷屏。
@@ -38,6 +38,9 @@ private val PROXY_BROADCAST_CLASSES = listOf(
     "com.oplus.server.am.OplusProxyBroadcast",
 )
 private val firewallRejectLogGate = LogGate(WAKE_LOG_LIMIT, WAKE_LOG_INTERVAL_MS)
+
+private fun Method.probeLabel(): String =
+    "${declaringClass.simpleName}#$name(${parameterTypes.joinToString(",") { it.simpleName }})"
 
 internal fun HookRuntime.installOplusWakeLock() {
     val owner = firstType(PROXY_WAKE_LOCK_CLASSES) ?: error("OplusProxyWakeLock 不存在")
@@ -83,37 +86,34 @@ private fun HookRuntime.installFcmSelfBindGate() {
     }.getOrDefault(emptyList())
     if (targets.isEmpty()) return
     for (target in targets) {
-        val label = "${owner.simpleName}#${target.name}(${target.parameterTypes.joinToString(",") { it.simpleName }})"
+        val label = target.probeLabel()
         bootLog(api, "Oplus 服务闸门目标：$label")
         val probe = FirstN(GATE_PROBE_LIMIT)
         hook(target) { chain ->
             val args = chain.args
-            val intent = intentArgument(args) ?: return@hook chain.proceed()
-            val action = intent.action
-            if (!Push.isPush(action)) return@hook chain.proceed()
-            val callerUid = callerUidOf(args)
-            if (callerUid < 0) return@hook chain.proceed()
-            val serviceRecord = args.firstOrNull { it != null && it.javaClass.name == SERVICE_RECORD }
-            val appInfo = serviceRecord?.let { FieldAccess.value(it, "appInfo") } as? android.content.pm.ApplicationInfo
-            val targetUid = appInfo?.uid ?: -1
-            val now = android.os.SystemClock.elapsedRealtime()
-            val windowActive = fcmDeliveryWindow.isActive(targetUid, now)
-            val allowed = shouldAllowFcmService(
-                action, callerUid, targetUid, PackageFacts.gmsAppId(), Push.targetOf(intent), windowActive,
-            )
-            if (probe.allow()) {
-                bootLog(
-                    api,
-                    "Oplus 服务闸门[$label]：action=$action，callerUid=$callerUid，targetUid=$targetUid，" +
-                        "window=$windowActive，allowed=$allowed",
+            withHookArguments(args) { intent, _, callerUid, targetUid ->
+                if (intent == null) return@withHookArguments chain.proceed()
+                val action = intent.action
+                if (!Push.isPush(action) || callerUid < 0) return@withHookArguments chain.proceed()
+                val now = android.os.SystemClock.elapsedRealtime()
+                val windowActive = fcmDeliveryWindow.isActive(targetUid, now)
+                val allowed = shouldAllowFcmService(
+                    action, callerUid, targetUid, PackageFacts.gmsAppId(), Push.targetOf(intent), windowActive,
                 )
-            }
-            if (allowed) {
-                if (targetUid >= 0) fcmDeliveryWindow.begin(targetUid, now)
-                eventLog("Oplus FCM 自绑定放行：uid=$callerUid")
-                false
-            } else {
-                chain.proceed()
+                if (probe.allow()) {
+                    bootLog(
+                        api,
+                        "Oplus 服务闸门[$label]：action=$action，callerUid=$callerUid，targetUid=$targetUid，" +
+                            "window=$windowActive，allowed=$allowed",
+                    )
+                }
+                if (allowed) {
+                    if (targetUid >= 0) fcmDeliveryWindow.begin(targetUid, now)
+                    eventLog("Oplus FCM 自绑定放行：uid=$callerUid")
+                    false
+                } else {
+                    chain.proceed()
+                }
             }
         }
     }
@@ -135,33 +135,27 @@ internal fun HookRuntime.installOplusProxyBroadcast() {
         enumConstant(target.returnType, "NOT_INCLUDE")?.let { target to it }
     }
     check(hookTargets.isNotEmpty()) { "${owner.name}#shouldProxy 缺少 NOT_INCLUDE 枚举项" }
-    transaction {
-        for ((target, notInclude) in hookTargets) {
-            val probe = FirstN(GATE_PROBE_LIMIT)
-            hook(target) { chain ->
-                val args = chain.args
-                val action = args[PROXY_ACTION] as? String
-                if (!Push.isPush(action)) return@hook chain.proceed()
-                val callerUid = args[PROXY_CALLER_UID] as? Int ?: return@hook chain.proceed()
-                val targetPackage = args[PROXY_TARGET_PACKAGE] as? String
-                if (targetPackage.isNullOrEmpty()) return@hook chain.proceed()
-                val intent = args[PROXY_INTENT] as? Intent
-                val bypass = Push.shouldBypassProxy(
-                    callerUid, PackageFacts.gmsAppId(), action, Push.targetOf(intent), targetPackage,
+    for ((target, notInclude) in hookTargets) {
+        val probe = FirstN(GATE_PROBE_LIMIT)
+        hook(target) { chain ->
+            val args = chain.args
+            val action = args[PROXY_ACTION] as? String
+            if (!Push.isPush(action)) return@hook chain.proceed()
+            val callerUid = args[PROXY_CALLER_UID] as? Int ?: return@hook chain.proceed()
+            val targetPackage = args[PROXY_TARGET_PACKAGE] as? String
+            if (targetPackage.isNullOrEmpty()) return@hook chain.proceed()
+            val intentTarget = Push.targetOf(args[PROXY_INTENT] as? Intent)
+            val bypass = Push.shouldBypassProxy(
+                callerUid, PackageFacts.gmsAppId(), action, intentTarget, targetPackage,
+            )
+            if (probe.allow()) {
+                bootLog(
+                    api,
+                    "Oplus 广播代理判定：action=$action，callerUid=$callerUid，target=$targetPackage，" +
+                        "intentTarget=$intentTarget，bypass=$bypass",
                 )
-                if (probe.allow()) {
-                    bootLog(
-                        api,
-                        "Oplus 广播代理判定：action=$action，callerUid=$callerUid，target=$targetPackage，" +
-                            "intentTarget=${Push.targetOf(intent)}，bypass=$bypass",
-                    )
-                }
-                if (bypass) {
-                    notInclude
-                } else {
-                    chain.proceed()
-                }
             }
+            if (bypass) notInclude else chain.proceed()
         }
     }
 
@@ -250,23 +244,27 @@ private fun HookRuntime.hookFcmBoolean(
     }
     for (target in targets) {
         // 安装期把真实签名打出来：callerUid 是 ProcessRecord、还是某个 int 参数，一看便知。
-        val label = "${owner.simpleName}#${target.name}(${target.parameterTypes.joinToString(",") { it.simpleName }})"
+        val label = target.probeLabel()
         bootLog(api, "Oplus 闸门目标：$label")
         val probe = FirstN(GATE_PROBE_LIMIT)
         hook(target) { chain ->
             val args = chain.args
-            val trusted = trustedFcmArguments(args)
-            val intent = intentArgument(args)
-            val action = intent?.action
-            if (Push.isPush(action) && probe.allow()) {
-                bootLog(
-                    api,
-                    "Oplus 闸门[$label]：action=$action，target=${Push.targetOf(intent)}，" +
-                        "callerUid(args)=${callerUidOf(args)}，binder=${Binder.getCallingUid()}，" +
-                        "trusted=$trusted，处置=${if (trusted) "返回 $whenTrusted" else "放行原逻辑"}",
-                )
+            withHookArguments(args) { _, fcmIntent, callerUid, _ ->
+                val fcmAction = fcmIntent?.action
+                if (!Push.isPush(fcmAction)) return@withHookArguments chain.proceed()
+                val targetPackage = Push.targetOf(fcmIntent)
+                val trusted = callerUid >= 0 && !targetPackage.isNullOrEmpty() &&
+                    Push.isTrustedFcm(callerUid, PackageFacts.gmsAppId(), fcmAction, targetPackage)
+                if (probe.allow()) {
+                    bootLog(
+                        api,
+                        "Oplus 闸门[$label]：action=$fcmAction，target=$targetPackage，" +
+                            "callerUid(args)=$callerUid，binder=${Binder.getCallingUid()}，" +
+                            "trusted=$trusted，处置=${if (trusted) "返回 $whenTrusted" else "放行原逻辑"}",
+                    )
+                }
+                if (trusted) whenTrusted else chain.proceed()
             }
-            if (trusted) whenTrusted else chain.proceed()
         }
     }
 }

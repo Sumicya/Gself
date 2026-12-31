@@ -73,22 +73,32 @@ jobs:
             echo "::error::无法读取重构基线提交 $base"
             exit 1
           fi
+          # 两个版本的路径取并集，覆盖不同包下的夹具、移动和已删除的 Kotlin 文件。
+          {
+            if [[ -n "$base" ]]; then
+              git ls-tree -rz --name-only "$base" -- app/src/main/kotlin app/src/test/kotlin
+            fi
+            git ls-files -z -- app/src/main/kotlin app/src/test/kotlin
+          } | sort -zu > "$RUNNER_TEMP/gself-kotlin-paths"
           {
             echo "基线：${base:-无（首次提交）}"
             old_total=0
             new_total=0
-            files=(app/src/main/kotlin/sumicya/gself/*.kt app/src/test/kotlin/sumicya/gself/*.kt)
-            for file in "${files[@]}"; do
+            while IFS= read -r -d '' file; do
+              [[ "$file" == *.kt ]] || continue
               if [[ -n "$base" ]] && git cat-file -e "$base:$file" 2>/dev/null; then
                 old=$(git show "$base:$file" | wc -l)
               else
                 old=0
               fi
-              new=$(wc -l < "$file")
+              new=0
+              if [[ -f "$file" ]]; then
+                new=$(wc -l < "$file")
+              fi
               printf '%-72s before=%-5s after=%-5s delta=%+d\n' "$file" "$old" "$new" "$((new - old))"
               old_total=$((old_total + old))
               new_total=$((new_total + new))
-            done
+            done < "$RUNNER_TEMP/gself-kotlin-paths"
             printf 'Kotlin total before=%s after=%s delta=%+d\n' "$old_total" "$new_total" "$((new_total - old_total))"
             if [[ -n "$base" ]]; then
               old_tests=$(git grep -h '^[[:space:]]*@Test' "$base" -- app/src/test/kotlin | wc -l || true)
@@ -126,13 +136,13 @@ jobs:
           exec > >(tee "$RUNNER_TEMP/gself-check.log") 2>&1
           python3 tools/check.py
 
-      - name: 号源算法回归测试
+      - name: 号源与规范工具回归测试
         id: version_test
         run: |
           set -euo pipefail
           trap 'rc=$?; printf "%s" "$BASH_COMMAND" > "$RUNNER_TEMP/gself-version-test.command"; exit "$rc"' ERR
           exec > >(tee "$RUNNER_TEMP/gself-version-test.log") 2>&1
-          python3 tools/test_version_source.py
+          python3 -m unittest discover -s tools -v
 
       - name: 算候选号 yy.m.d.当日号.总序号
         id: candidate
@@ -251,7 +261,7 @@ jobs:
           elif [[ "$CHECK_OUTCOME" == failure ]]; then
             write_summary "规范硬项检查失败" "python3 tools/check.py" "$RUNNER_TEMP/gself-check.log"
           elif [[ "$VERSION_TEST_OUTCOME" == failure ]]; then
-            write_summary "号源回归测试失败" "python3 tools/test_version_source.py" "$RUNNER_TEMP/gself-version-test.log"
+            write_summary "号源或规范工具回归测试失败" "python3 -m unittest discover -s tools -v" "$RUNNER_TEMP/gself-version-test.log"
           elif [[ "$CANDIDATE_OUTCOME" == failure ]]; then
             write_summary "版本候选号计算失败" "python3 tools/version_source.py candidate" "$RUNNER_TEMP/gself-candidate.log"
           elif [[ "$BUILD_OUTCOME" == failure ]]; then

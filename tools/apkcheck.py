@@ -14,14 +14,19 @@
 - Xposed 元数据三件套必须在包内：java_init.list、module.prop、scope.list。
 - 体积预算：APK 150000、dex 100000、原生 0 字节（纯 Kotlin 方案；加回原生库须同时上调预算并说明）。
 
-用法：`python3 tools/apkcheck.py [apk]`，默认取 `app/build/outputs/apk/debug/Gself-*.apk`。
+用法：`python3 tools/apkcheck.py [apk]` 核发行包；`--dev` 核本地 app-debug.apk。
 """
+import argparse
 import glob
 import os
-import re
 import struct
 import sys
 import zipfile
+
+if __package__:
+    from .version_source import NAME_RE
+else:
+    from version_source import NAME_RE
 
 BUDGET = {'apk': 150_000, 'dex': 100_000, 'native': 0}
 ENTRY = b'Lsumicya/gself/XposedMain;'
@@ -161,23 +166,23 @@ def manifest_versions(blob: bytes) -> tuple[str, int]:
     raise ValueError('AndroidManifest.xml 中没有 manifest start element')
 
 
-def check_version_metadata(blob: bytes, problems: list[str]) -> str:
-    """检查编译进 APK 的五段版本名末段、versionCode 和 CI 环境值一致。"""
+def check_version_metadata(blob: bytes, problems: list[str], *, dev: bool = False) -> str:
+    """默认只认五段版本，显式指定开发模式时只认 Gradle 的 dev-<versionCode>。"""
     try:
         version_name, version_code = manifest_versions(blob)
     except (ValueError, IndexError, struct.error, UnicodeDecodeError) as exc:
         problems.append(f'无法读取 APK 版本元数据：{exc}')
         return '版本元数据未验证'
 
-    match = re.fullmatch(
-        r'\d{2}\.(?:[1-9]|1[0-2])\.(?:[1-9]|[12]\d|3[01])\.[1-9]\d*\.([1-9]\d*)',
-        version_name,
-    )
-    if not match:
+    match = NAME_RE.fullmatch(f'Gself-{version_name}')
+    if dev:
+        if version_code < 1 or version_name != f'dev-{version_code}':
+            problems.append(f'本地开发包应为 dev-{version_code}，实际 {version_name}')
+    elif not match:
         problems.append(f'APK versionName 不符合五段格式：{version_name}')
-    elif int(match.group(1)) != version_code:
+    elif int(match.group(5)) != version_code:
         problems.append(
-            f'APK versionName 第五段 {match.group(1)} 与 versionCode {version_code} 不一致'
+            f'APK versionName 第五段 {match.group(5)} 与 versionCode {version_code} 不一致'
         )
 
     expected_name = os.environ.get('VERSION_NAME')
@@ -190,8 +195,32 @@ def check_version_metadata(blob: bytes, problems: list[str]) -> str:
     return f'版本 versionName={version_name} versionCode={version_code}'
 
 
+def check_xposed(z: zipfile.ZipFile, problems: list[str]) -> None:
+    expected = {
+        'java_init.list': {'sumicya.gself.XposedMain'},
+        'scope.list': {'system', 'com.google.android.gms'},
+        'module.prop': {'minApiVersion=101', 'targetApiVersion=102', 'staticScope=false', 'exceptionMode=protective'},
+    }
+    for filename, values in expected.items():
+        path = f'META-INF/xposed/{filename}'
+        if path not in z.namelist():
+            problems.append(f'APK 缺 {path}')
+            continue
+        lines = [line.strip() for line in z.read(path).decode().splitlines()
+                 if line.strip() and not line.lstrip().startswith('#')]
+        if set(lines) != values or len(lines) != len(values):
+            problems.append(f'{path} 有效配置不匹配：期望 {sorted(values)}，实际 {lines}')
+
+
 def main() -> int:
-    apks = sys.argv[1:] or sorted(glob.glob('app/build/outputs/apk/debug/Gself-*.apk'))
+    parser = argparse.ArgumentParser(description='检查 Gself APK 结构与版本')
+    parser.add_argument('--dev', action='store_true', help='只检查本地开发包')
+    parser.add_argument('apk', nargs='?')
+    args = parser.parse_args()
+    if args.dev and os.getenv('GITHUB_ACTIONS'):
+        parser.error('GitHub Actions 必须使用发行包检查')
+    pattern = 'app-debug.apk' if args.dev else 'Gself-*.apk'
+    apks = [args.apk] if args.apk else sorted(glob.glob(f'app/build/outputs/apk/debug/{pattern}'))
     if len(apks) != 1:
         sys.exit(f'期望恰好 1 个 APK，实际 {len(apks)} 个：{apks}')
     apk = apks[0]
@@ -199,6 +228,8 @@ def main() -> int:
     problems: list[str] = []
     with zipfile.ZipFile(apk) as z:
         infos = {i.filename: i for i in z.infolist()}
+        if len(infos) != len(z.infolist()):
+            problems.append('APK 包含重复的 ZIP 条目')
         if 'META-INF/version-control-info.textproto' in infos:
             problems.append('APK 含 AGP Git revision 元数据，导致去号摘要随提交 SHA 变化')
         dex = b''.join(z.read(n) for n in infos if n.startswith('classes') and n.endswith('.dex'))
@@ -207,24 +238,9 @@ def main() -> int:
         stored = all(i.compress_type == zipfile.ZIP_STORED for i in libs)
         abis = sorted({n.split('/')[1] for n in infos if n.startswith('lib/')})
         licensed = 'assets/LICENSE' in infos and z.read('assets/LICENSE') == open('LICENSE', 'rb').read()
-        meta = {
-            'META-INF/xposed/java_init.list': ('sumicya.gself.XposedMain',),
-            'META-INF/xposed/module.prop': ('minApiVersion=101', 'targetApiVersion=102'),
-            'META-INF/xposed/scope.list': (
-                'system',
-                'com.google.android.gms',
-            ),
-        }
-        for name, needles in meta.items():
-            if name not in infos:
-                problems.append(f'APK 缺 {name}')
-                continue
-            content = z.read(name)
-            for needle in needles:
-                if needle.encode() not in content:
-                    problems.append(f'{name} 缺 {needle}')
+        check_xposed(z, problems)
         icon = check_icon(z, problems)
-        version = check_version_metadata(z.read('AndroidManifest.xml'), problems)
+        version = check_version_metadata(z.read('AndroidManifest.xml'), problems, dev=args.dev)
         top = sorted(infos.values(), key=lambda i: i.compress_size, reverse=True)[:3]
 
     if ENTRY not in dex:
