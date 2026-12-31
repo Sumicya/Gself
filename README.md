@@ -11,12 +11,12 @@ Android 16+（API 36+）的 LSPosed Hook 模块，需 Root。针对 ColorOS 等 
 本仓不发 Release、不打 tag；APK 由 GitHub Actions 构建，产物保留 5 天。登录 `gh` 后，在任意目录执行下条命令，按版本号选择最新的有效包，下载到 `/storage/emulated/0/Download`。也可[打开 Gself Actions](https://github.com/Sumicya/Gself/actions) 手动下载：
 
 ```sh
-cd /storage/emulated/0/Download && url=$(gh api 'repos/Sumicya/Gself/actions/artifacts?per_page=100' --jq '[.artifacts[] | select(.expired == false and (.name | test("^Gself-[0-9]{2}([.][1-9][0-9]*){4}$")))] | max_by(.name | ltrimstr("Gself-") | split(".") | map(tonumber)) | .archive_download_url // empty') && test -n "$url" && curl -4 -fL --retry 10 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $(gh auth token)" -o gself.zip "$url" && (unzip -o gself.zip || busybox unzip -o gself.zip || python3 -m zipfile -e gself.zip .) && rm gself.zip
+cd /storage/emulated/0/Download && url=$(gh api 'repos/Sumicya/Gself/actions/artifacts?per_page=100' --jq '[.artifacts[] | select(.expired == false and (.name | test("^Gself-[0-9]{2}[.](1[0-2]|[1-9])[.](3[01]|[12][0-9]|[1-9])([.][1-9][0-9]*){2}$")))] | max_by(.name | ltrimstr("Gself-") | split(".") | map(tonumber)) | .archive_download_url // empty') && test -n "$url" && printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -4 -fL --retry 10 --retry-all-errors --retry-delay 2 -H @- -o gself.zip "$url" && (unzip -o gself.zip || busybox unzip -o gself.zip || python3 -m zipfile -e gself.zip .) && rm gself.zip
 ```
 
 ## 怎么装
 
-前提：Android 16+、Root、LSPosed（libxposed API 101+）。在 LSPosed 中启用 Gself，确认两个作用域已勾选，然后重启设备；安装命令与验收步骤见 [docs/probe.md](docs/probe.md)。
+前提：Android 16+、Root、LSPosed（libxposed API 101+）。覆盖安装前先核对签名，Actions 各次构建的调试证书可能不同。安装后在 LSPosed 中启用 Gself，勾选两个作用域并重启设备。详见[安装与验收步骤](docs/probe.md)。
 
 ## 怎么删
 

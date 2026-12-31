@@ -1,3 +1,10 @@
+## 验收：Actions 274 与 OPPO PLC110 重启实测（2026-12-31）
+
+- **构建**：`main` 的代码提交 `05f70331641b2d605851c75fd7d73fc1c0489247` 已推送。[Actions #274](https://github.com/Sumicya/Gself/actions/runs/52902231686) 的构建和清理均通过。`gh run view 52902231686 -R Sumicya/Gself --log` 记录 Kotlin 2,845 → 3,047 行、JUnit 84 → 92 项（基线为推送前的远端提交），Python 20 项通过，规范和残留检查均为 0 处。
+- **产物**：`Gself-26.12.31.1.274`，`versionCode=274`，产物 ID `18303629400`，ZIP 52,475 B。`gh run download 52902231686 -R Sumicya/Gself -n Gself-26.12.31.1.274` 下载后用 `python3 tools/apkcheck.py Gself-26.12.31.1.274.apk` 复核：APK 90,228 B、DEX 68,220 B、原生 0 B、13 个条目。CI APK 的 SHA-256 为 `861793e570a78b1dca4138646f9ea48c978e88b8a3165e9e1c4fbdb276570b3b`。
+- **安装**：`apksigner verify --print-certs` 显示 CI 与已装包证书不同。保留旧 APK，用原本机签名和 `-PversionName=26.12.31.1.274 -PversionCode=274` 重新构建，逐项比对 13 个 ZIP 条目的文件名和解压字节，全部一致。`adb install -r` 覆盖成功，重启后 `sys.boot_completed=1`，已装 `base.apk` 的 SHA-256 与本机包一致：`0872f25ef1e00c5876108309b5e84fce6cc8716548a3f03ff6502b510de51e51`。README 和 `docs/probe.md` 补充覆盖安装的签名要求。
+- **设备观测**：Android 17 / API 37，按 `docs/probe.md` 第 2 节核对本次启动的 LSPosed 日志（12:40:36–12:42:03，+08:00）。系统 8 组中安装 7 组，Hans GMS 策略查询因缺少 `isGoogleRestricInfoOn(int)` 跳过；广播 `entry=3`、`locked=3`，去优化 5 个调用方。GMS 通行密钥 Hook 已安装。窗口内有 15 条首次命中、1 次清除 ColorOS Google 限制广播，未见组安装或回调执行异常。尚未实测真实 FCM 唤醒收件、通行密钥交互、通知栏保留和防火墙效果。
+
 ## 复验：恢复 GitHub 和 ADB 访问，修正下载顺序（2026-12-31）
 
 - **触发与变更**：12:32 +08:00 查询 `gh api repos/Sumicya/Gself/actions/artifacts`，首项是 272，五段版本最高的是 273。README 的下载命令改为过滤过期和非 Gself 产物后逐段按数字比较，下载 HTTP 出错时停止解压。构建号源规则不变。

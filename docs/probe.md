@@ -22,6 +22,8 @@ python3 tools/apkcheck.py --dev
 
 ## 1. 安装并确认版本
 
+首次安装可使用 Actions 包。覆盖安装要求签名兼容、`versionCode` 不降低。Actions 使用临时调试证书，跨次构建和本机构建的签名可能不同。遇到 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 时先停止，保留旧包和数据。若持有原签名密钥，可从同一提交按 Actions 版本重新构建，核对证书和包内文件后再安装。
+
 把解压后的 APK 放到 `/storage/emulated/0/Download`，在 Root Shell 执行（文件名按实际版本替换）：
 
 ```sh
@@ -29,7 +31,7 @@ su -c "pm install -r /storage/emulated/0/Download/Gself-<版本>.apk"
 su -c "dumpsys package sumicya.gself | grep -E 'versionCode=|versionName='"
 ```
 
-当前完整重写的构建版本应为 Actions 生成的版本号。不要仅凭版本号判断 Hook 已生效。
+确认版本与目标产物一致。检查 LSPosed 已启用 Gself，作用域包含 `system` 和 `com.google.android.gms`，保存工作并重启手机。重启后先解锁，再按本次启动时间核对新日志，避免把旧进程的记录算入验收结果。
 
 ## 2. 一次收集 Hook 安装结果
 
